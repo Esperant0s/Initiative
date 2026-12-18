@@ -22,7 +22,7 @@ export function discordMessage(r: DueReminder, siteUrl: string) {
     allowed_mentions: { parse: [] as string[] },
     embeds: [
       {
-        title: `⚔️ ${r.title}`,
+        title: `📅 ${r.title}`,
         description: `**${r.group_name}** meets <t:${unix}:F> (<t:${unix}:R>), for about ${hours % 1 ? hours.toFixed(1) : hours} hours.`,
         url: siteUrl ? `${siteUrl}/groups/${r.group_id}` : undefined,
         color: 0x059669,

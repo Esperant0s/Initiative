@@ -6,7 +6,7 @@ import { CopyButton } from "@/components/copy-button";
 import { Heatmap } from "@/components/heatmap";
 import { requireUser, str } from "@/lib/session";
 import { formatRangeInZone } from "@/lib/timezones";
-import { type MemberAvailability, SLOT_MINUTES, addDays, bestWindows, buildHeatmap, hoursAgoIso, mondayOf, slotKey } from "@/lib/tz";
+import { type MemberAvailability, SLOT_MINUTES, addDays, bestWindows, buildHeatmap, hoursAgoIso, mondayOf, slotKey, zonedToUtc } from "@/lib/tz";
 import { card, errorBox, input, label, okBox, primaryButton, secondaryButton } from "@/lib/ui";
 import {
   cancelSession,
@@ -53,18 +53,33 @@ async function GroupContent({ params, searchParams }: PageProps<"/groups/[id]">)
   const members = (memberRows ?? []) as unknown as Member[];
   const memberIds = members.map((m) => m.user_id);
 
-  const { data: slots } = await supabase.from("weekly_availability").select("user_id, weekday, slot").in("user_id", memberIds);
+  const weekOffset = Math.max(-4, Math.min(12, Number.parseInt(str(sp.week) ?? "0", 10) || 0));
+  const monday = mondayOf(new Date(), timezone, weekOffset);
+  const weekStart = zonedToUtc(monday, 0, timezone);
+  const weekEnd = zonedToUtc(addDays(monday, 7), 0, timezone);
+
+  const [{ data: slots }, { data: busyRows }] = await Promise.all([
+    supabase.from("weekly_availability").select("user_id, weekday, slot").in("user_id", memberIds),
+    supabase
+      .from("calendar_busy")
+      .select("user_id, starts_at, ends_at")
+      .in("user_id", memberIds)
+      .lt("starts_at", weekEnd.toISOString())
+      .gt("ends_at", weekStart.toISOString()),
+  ]);
 
   const availability: MemberAvailability[] = members.map((m) => ({
     id: m.user_id,
     timezone: m.profiles?.timezone ?? "UTC",
     slots: new Set((slots ?? []).filter((s) => s.user_id === m.user_id).map((s) => slotKey(s.weekday, s.slot))),
+    busy: (busyRows ?? [])
+      .filter((b) => b.user_id === m.user_id)
+      .map((b) => [Date.parse(b.starts_at), Date.parse(b.ends_at)] as [number, number]),
   }));
+  const withCalendar = new Set((busyRows ?? []).map((b) => b.user_id)).size;
   const names = Object.fromEntries(members.map((m) => [m.user_id, m.profiles?.display_name ?? "?"]));
   const withAvailability = availability.filter((a) => a.slots.size > 0).length;
 
-  const weekOffset = Math.max(-4, Math.min(12, Number.parseInt(str(sp.week) ?? "0", 10) || 0));
-  const monday = mondayOf(new Date(), timezone, weekOffset);
   const grid = buildHeatmap(monday, timezone, availability);
   const dayLabels = Array.from({ length: 7 }, (_, i) => {
     const d = addDays(monday, i);
@@ -89,7 +104,7 @@ async function GroupContent({ params, searchParams }: PageProps<"/groups/[id]">)
       {message && <p role="status" className={okBox}>{message}</p>}
 
       <section className={`${card} mb-6`}>
-        <h2 className="mb-1 text-lg font-medium">Invite your party</h2>
+        <h2 className="mb-1 text-lg font-medium">Invite people</h2>
         <p className="mb-3 text-sm text-stone-600">Anyone with this link can join after making an account.</p>
         <div className="flex gap-2">
           <input readOnly value={inviteUrl} className={`${input} font-mono text-sm`} aria-label="Invite link" />
@@ -114,7 +129,8 @@ async function GroupContent({ params, searchParams }: PageProps<"/groups/[id]">)
         </div>
         <p className="mb-4 text-sm text-stone-600">
           {withAvailability} of {members.length} members have set their availability. Shown in your time zone
-          ({timezone.replaceAll("_", " ")}). Hover a square to see who&apos;s free.{" "}
+          ({timezone.replaceAll("_", " ")}).{withCalendar > 0 && ` Calendar events from ${withCalendar} ${withCalendar === 1 ? "person" : "people"} count as busy.`} Hover a
+          square to see who&apos;s free.{" "}
           <Link href={`/availability?back=/groups/${id}`} className="underline">Edit yours</Link>
         </p>
 
@@ -208,7 +224,7 @@ async function GroupContent({ params, searchParams }: PageProps<"/groups/[id]">)
             <input type="hidden" name="group_id" value={id} />
             <div>
               <label htmlFor="title" className={label}>Title</label>
-              <input id="title" name="title" required maxLength={120} placeholder="Session 13: into the Underdark" className={input} />
+              <input id="title" name="title" required maxLength={120} placeholder="Session 13, or Saturday hike" className={input} />
             </div>
             <div>
               <label className={label}>Proposed start times (in your time zone)</label>

@@ -20,7 +20,7 @@ export async function requireUser(next: string) {
   return {
     supabase,
     userId,
-    displayName: profile?.display_name ?? "adventurer",
+    displayName: profile?.display_name ?? "there",
     timezone: profile?.timezone ?? "UTC",
     emailReminders: profile?.email_reminders ?? true,
   };

@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "Party Scheduler",
-  description: "Shared scheduling for D&D groups and friends.",
+  description: "Shared scheduling for D&D groups, game nights and any plans with friends.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

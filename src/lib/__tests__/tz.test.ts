@@ -102,3 +102,22 @@ describe("bestWindows", () => {
     expect(bestWindows(grid, 1).some((w) => w.day === 5)).toBe(false);
   });
 });
+
+describe("buildHeatmap with calendar busy times", () => {
+  it("a calendar event blocks otherwise free slots", () => {
+    const week = { year: 2026, month: 12, day: 14 };
+    const busyStart = Date.parse("2026-12-16T19:00:00Z");
+    const members = [
+      {
+        id: "a",
+        timezone: "UTC",
+        slots: new Set([38, 39, 40].map((s) => slotKey(2, s))),
+        busy: [[busyStart, busyStart + 30 * 60000]] as [number, number][],
+      },
+    ];
+    const grid = buildHeatmap(week, "UTC", members);
+    expect(grid[2][38].available).toEqual([]);
+    expect(grid[2][39].available).toEqual(["a"]);
+    expect(grid[2][40].available).toEqual(["a"]);
+  });
+});
