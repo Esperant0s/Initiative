@@ -13,7 +13,7 @@ export async function requireUser(next: string) {
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("display_name, timezone")
+    .select("display_name, timezone, email_reminders")
     .eq("id", userId)
     .single();
 
@@ -22,6 +22,7 @@ export async function requireUser(next: string) {
     userId,
     displayName: profile?.display_name ?? "adventurer",
     timezone: profile?.timezone ?? "UTC",
+    emailReminders: profile?.email_reminders ?? true,
   };
 }
 

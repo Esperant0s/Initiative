@@ -10,7 +10,7 @@ Built with Next.js (TypeScript) and Supabase, and designed to run on free tiers.
 
 1. **Foundation** (done): accounts, profiles with time zones, free hosting setup.
 2. **Core scheduling** (done): groups with invite links, weekly availability overlap, date polls.
-3. **Reminders**: Discord webhooks and email.
+3. **Reminders** (done): scheduled sessions, Discord webhooks and email.
 4. **Calendar import and polish**: Google Calendar / `.ics` import, non-D&D wording.
 
 ## Run it locally
@@ -49,6 +49,63 @@ You need Node.js 20.9 or newer and a free Supabase account.
   list of the best times that week. Use the arrows to look at other weeks.
 - **Date polls**: propose up to six start times; everyone answers Yes / If needed / No.
   The leading option is highlighted, and the poll shows who hasn't voted yet.
+- **Sessions**: on a poll, the creator or group owner can click *Schedule this time*, which
+  adds it to the group's upcoming sessions and closes the poll. You can also add a session
+  by hand on the group page.
+- **Reminders**: before each session, every member gets an email in their own time zone
+  (they can turn this off on the dashboard), and the group's Discord channel gets a message.
+  Set the Discord webhook and how many hours ahead under *Reminder settings* on the group page
+  (owner only). Reminders need the one-time setup below.
+
+## Turn on reminders
+
+Reminders are sent by `/api/reminders`. Supabase's built-in scheduler calls it every 10
+minutes. Vercel's free plan only allows one scheduled job a day, which is too coarse, so we
+use Supabase's instead. Both are free.
+
+1. **Add the server settings** to Vercel (Project > Settings > Environment Variables) and to
+   `.env.local`, then redeploy:
+   - `SUPABASE_SECRET_KEY`: Supabase > Project Settings > API Keys > *Secret keys*.
+   - `CRON_SECRET`: any long random string (for example from a password manager).
+   - Email (optional): `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM`.
+     The easiest free option is a Gmail account with 2-step verification turned on and an
+     [app password](https://myaccount.google.com/apppasswords): host `smtp.gmail.com`,
+     port `465`, user your Gmail address, password the 16-letter app password. Gmail
+     allows a few hundred emails a day, far more than a weekly game needs. Any other SMTP
+     service (Brevo, Resend, and so on) works too. Leave `SMTP_HOST` empty to skip email.
+2. **Run** `supabase/migrations/0003_sessions_reminders.sql` in the SQL Editor.
+3. **Turn on the scheduler.** In Supabase go to *Database > Extensions* and enable
+   `pg_cron` and `pg_net`. Then run this in the SQL Editor, with your site's address and
+   your `CRON_SECRET` filled in:
+   ```sql
+   select cron.schedule(
+     'send-reminders',
+     '*/10 * * * *',
+     $$
+     select net.http_post(
+       url := 'https://YOUR-SITE.vercel.app/api/reminders',
+       headers := jsonb_build_object(
+         'Authorization', 'Bearer YOUR_CRON_SECRET',
+         'Content-Type', 'application/json'
+       ),
+       body := '{}'::jsonb,
+       timeout_milliseconds := 10000
+     );
+     $$
+   );
+
+   -- Keep the scheduler's history table small.
+   select cron.schedule('trim-cron-history', '0 4 * * *',
+     $$ delete from cron.job_run_details where end_time < now() - interval '7 days' $$);
+   ```
+   To change the URL or secret later, run `select cron.unschedule('send-reminders');` and
+   schedule it again.
+4. **Check it works:** on your group page, save a Discord webhook and press *Send a test
+   message*. Then schedule a session for an hour from now: within 10 minutes you'll get the
+   reminder. Supabase lists each run on its *Cron* page.
+
+Each session is reminded once. Moving a session to a new time sends a fresh reminder. If
+every delivery fails (for example, Discord is down), the next run tries again.
 
 ## Deploy for free
 
@@ -61,10 +118,11 @@ You need Node.js 20.9 or newer and a free Supabase account.
 Things to know about the free tiers:
 
 - Supabase pauses a free project after about a week with no activity. A weekly game keeps it
-  awake; if it does pause, you can restore it from the dashboard. Step 3 adds a scheduled job
-  that also keeps it active.
-- Supabase's built-in email sender only sends a few emails an hour and is meant for testing.
-  That's fine for six people; step 3 sets up a proper free email service for reminders.
+  awake, and the reminder job calls the database every 10 minutes, which should count as
+  activity too. If it does pause, you can restore it from the Supabase dashboard.
+- Supabase's built-in email sender (used for sign-up confirmations) only sends a few emails an
+  hour and is meant for testing. That's fine for six people. Reminder emails use your own SMTP
+  account instead (see *Turn on reminders*).
 
 ## How time zones work
 
@@ -88,9 +146,11 @@ src/
     groups/[id]/       group page: invite link, heatmap, polls, members
     groups/[id]/polls/ a date poll and its votes
     join/[code]/       where invite links land
+    api/reminders/     reminder job, called by the database's scheduler
   components/          shared UI
   lib/supabase/        Supabase clients for browser, server and proxy
   proxy.ts             refreshes the login session and guards signed-in pages
   lib/tz.ts            time zone and availability math (tested)
+  lib/reminders.ts     Discord and email reminder messages (tested)
 supabase/migrations/   SQL to run in Supabase, in order (includes access rules)
 ```

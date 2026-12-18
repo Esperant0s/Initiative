@@ -19,7 +19,7 @@ export default function DashboardPage({ searchParams }: PageProps<"/dashboard">)
 
 async function DashboardContent({ searchParams }: Pick<PageProps<"/dashboard">, "searchParams">) {
   const params = await searchParams;
-  const { supabase, userId, displayName, timezone } = await requireUser("/dashboard");
+  const { supabase, userId, displayName, timezone, emailReminders } = await requireUser("/dashboard");
 
   const { data: memberships } = await supabase
     .from("group_members")
@@ -103,6 +103,10 @@ async function DashboardContent({ searchParams }: Pick<PageProps<"/dashboard">, 
             <label className={label}>Time zone</label>
             <TimezoneField name="timezone" zones={allTimezones()} defaultValue={timezone} />
           </div>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" name="email_reminders" defaultChecked={emailReminders} className="h-4 w-4" />
+            Email me a reminder before each session
+          </label>
           <button type="submit" className={primaryButton}>Save</button>
         </form>
       </section>
