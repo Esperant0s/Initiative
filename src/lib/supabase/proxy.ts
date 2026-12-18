@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { supabaseKey, supabaseUrl } from "./env";
 
 /** Paths that need a signed-in user. Everyone else is sent to /login. */
-const PROTECTED_PREFIXES = ["/dashboard"];
+const PROTECTED_PREFIXES = ["/dashboard", "/availability", "/groups"];
 
 /**
  * Refreshes the Supabase session cookie on every request and redirects

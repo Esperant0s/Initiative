@@ -25,3 +25,11 @@ export function formatInZone(date: Date, timeZone: string): string {
     timeZoneName: "short",
   }).format(date);
 }
+
+/** "Fri 18 Dec, 19:30–23:30" in the given zone. */
+export function formatRangeInZone(start: Date, minutes: number, timeZone: string): string {
+  const end = new Date(start.getTime() + minutes * 60000);
+  const day = new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "short", day: "numeric", month: "short" }).format(start);
+  const time = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit" });
+  return `${day}, ${time.format(start)}–${time.format(end)}`;
+}
