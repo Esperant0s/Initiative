@@ -1,12 +1,14 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
+import { syncCalendar } from "@/lib/calendar-sync";
 import { mailer } from "@/lib/email";
 import { type DueReminder, discordMessage, emailFor, postToDiscord } from "@/lib/reminders";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
  * Called every few minutes by the database's scheduler (see README).
- * Sends a Discord message and emails for every session whose reminder is due.
+ * Sends a Discord message and emails for every session whose reminder is due,
+ * then refreshes a few imported calendars that are more than 6 hours old.
  */
 export async function POST(request: NextRequest) {
   if (!authorized(request.headers.get("authorization"))) {
@@ -52,7 +54,14 @@ export async function POST(request: NextRequest) {
     results.push({ session: r.session_id, delivered, problems });
   }
 
-  return NextResponse.json({ checked: new Date().toISOString(), sent: results });
+  const synced = [];
+  const { data: feeds } = await supabase.rpc("calendar_feeds_due", { max_feeds: 3 });
+  for (const f of (feeds ?? []) as { user_id: string; url: string; timezone: string }[]) {
+    const problem = await syncCalendar(supabase, f.user_id, f.url, f.timezone);
+    synced.push({ user: f.user_id, ok: problem === null });
+  }
+
+  return NextResponse.json({ checked: new Date().toISOString(), sent: results, calendarsSynced: synced });
 }
 
 function authorized(header: string | null): boolean {

@@ -11,7 +11,7 @@ Built with Next.js (TypeScript) and Supabase, and designed to run on free tiers.
 1. **Foundation** (done): accounts, profiles with time zones, free hosting setup.
 2. **Core scheduling** (done): groups with invite links, weekly availability overlap, date polls.
 3. **Reminders** (done): scheduled sessions, Discord webhooks and email.
-4. **Calendar import and polish**: Google Calendar / `.ics` import, non-D&D wording.
+4. **Calendar import and polish** (done): busy times from Google/Apple/Outlook, a feed of your sessions, general wording.
 
 ## Run it locally
 
@@ -56,6 +56,13 @@ You need Node.js 20.9 or newer and a free Supabase account.
   (they can turn this off on the dashboard), and the group's Discord channel gets a message.
   Set the Discord webhook and how many hours ahead under *Reminder settings* on the group page
   (owner only). Reminders need the one-time setup below.
+- **Calendars** (dashboard): paste your calendar's private link (Google's *Secret address in
+  iCal format*, an iCloud public calendar link, or Outlook's published ICS link) and its
+  events count as busy on the heatmap. Only start and end times are stored, never titles.
+  All-day events and events marked "free" are ignored. Calendars refresh every 6 hours
+  through the reminder job, or right away with *Sync now*.
+  The dashboard also gives you a private feed link of every session in your groups: subscribe
+  to it in Google, Apple or Outlook calendar and sessions appear there automatically.
 
 ## Turn on reminders
 
@@ -73,7 +80,8 @@ use Supabase's instead. Both are free.
      port `465`, user your Gmail address, password the 16-letter app password. Gmail
      allows a few hundred emails a day, far more than a weekly game needs. Any other SMTP
      service (Brevo, Resend, and so on) works too. Leave `SMTP_HOST` empty to skip email.
-2. **Run** `supabase/migrations/0003_sessions_reminders.sql` in the SQL Editor.
+2. **Run** `supabase/migrations/0003_sessions_reminders.sql` and then
+   `0004_calendars.sql` in the SQL Editor.
 3. **Turn on the scheduler.** In Supabase go to *Database > Extensions* and enable
    `pg_cron` and `pg_net`. Then run this in the SQL Editor, with your site's address and
    your `CRON_SECRET` filled in:
@@ -146,11 +154,15 @@ src/
     groups/[id]/       group page: invite link, heatmap, polls, members
     groups/[id]/polls/ a date poll and its votes
     join/[code]/       where invite links land
-    api/reminders/     reminder job, called by the database's scheduler
+    api/reminders/     reminder + calendar refresh job, called by the database's scheduler
+    api/calendar/      private .ics feed of your sessions
   components/          shared UI
   lib/supabase/        Supabase clients for browser, server and proxy
   proxy.ts             refreshes the login session and guards signed-in pages
   lib/tz.ts            time zone and availability math (tested)
   lib/reminders.ts     Discord and email reminder messages (tested)
+  lib/ical-busy.ts     reads busy times from imported calendars (tested)
+  lib/ics-export.ts    writes the sessions feed (tested)
+  lib/safe-fetch.ts    downloads calendar links, refusing private-network addresses (tested)
 supabase/migrations/   SQL to run in Supabase, in order (includes access rules)
 ```

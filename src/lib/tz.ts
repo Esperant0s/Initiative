@@ -115,7 +115,13 @@ export type MemberAvailability = {
   timezone: string;
   /** Keys from slotKey(weekday, slot), in the member's own zone. */
   slots: Set<string>;
+  /** Busy times from their imported calendar, as [startMs, endMs]. */
+  busy?: [number, number][];
 };
+
+function overlapsBusy(busy: [number, number][] | undefined, start: number, end: number): boolean {
+  return !!busy?.some(([s, e]) => s < end && e > start);
+}
 
 export type HeatCell = { start: Date; available: string[] };
 
@@ -137,7 +143,9 @@ export function buildHeatmap(
       const available = members
         .filter((m) => {
           const s = slotAt(start, m.timezone);
-          return m.slots.has(slotKey(s.weekday, s.slot));
+          if (!m.slots.has(slotKey(s.weekday, s.slot))) return false;
+          const t = start.getTime();
+          return !overlapsBusy(m.busy, t, t + SLOT_MINUTES * 60000);
         })
         .map((m) => m.id);
       row.push({ start, available });
