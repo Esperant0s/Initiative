@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { requireUser, str } from "@/lib/session";
 import { formatRangeInZone } from "@/lib/timezones";
 import { card, errorBox, okBox, primaryButton, secondaryButton } from "@/lib/ui";
-import { deletePoll, saveVotes, setPollClosed } from "../../../actions";
+import { deletePoll, saveVotes, scheduleFromPoll, setPollClosed } from "../../../actions";
 
 export default function PollPage(props: PageProps<"/groups/[id]/polls/[pollId]">) {
   return (
@@ -102,6 +102,17 @@ async function PollContent({ params, searchParams }: PageProps<"/groups/[id]/pol
                     </label>
                   ))}
                 </fieldset>
+              )}
+              {canManage && (
+                <button
+                  formAction={scheduleFromPoll}
+                  name="option_id"
+                  value={r.id}
+                  formNoValidate
+                  className="mb-2 text-xs font-medium text-emerald-800 underline"
+                >
+                  Schedule this time
+                </button>
               )}
               <p className="text-xs text-stone-500">
                 {r.yes.length > 0 && <span className="mr-3">✓ {r.yes.join(", ")}</span>}

@@ -19,7 +19,7 @@ export async function updateProfile(formData: FormData) {
 
   const { error } = await supabase
     .from("profiles")
-    .update({ display_name: displayName, timezone })
+    .update({ display_name: displayName, timezone, email_reminders: formData.get("email_reminders") === "on" })
     .eq("id", userId);
   if (error) redirect("/dashboard?error=" + encodeURIComponent(error.message));
 

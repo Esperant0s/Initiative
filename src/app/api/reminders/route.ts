@@ -1,0 +1,64 @@
+import { timingSafeEqual } from "node:crypto";
+import { NextResponse, type NextRequest } from "next/server";
+import { mailer } from "@/lib/email";
+import { type DueReminder, discordMessage, emailFor, postToDiscord } from "@/lib/reminders";
+import { createAdminClient } from "@/lib/supabase/admin";
+
+/**
+ * Called every few minutes by the database's scheduler (see README).
+ * Sends a Discord message and emails for every session whose reminder is due.
+ */
+export async function POST(request: NextRequest) {
+  if (!authorized(request.headers.get("authorization"))) {
+    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
+
+  const supabase = createAdminClient();
+  const { data, error } = await supabase.rpc("claim_due_reminders");
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL ?? "").replace(/\/$/, "");
+  const send = mailer();
+  const results = [];
+
+  for (const r of (data ?? []) as DueReminder[]) {
+    let delivered = 0;
+    const problems: string[] = [];
+
+    if (r.discord_webhook_url) {
+      try {
+        await postToDiscord(r.discord_webhook_url, discordMessage(r, siteUrl));
+        delivered++;
+      } catch (e) {
+        problems.push(`discord: ${(e as Error).message}`);
+      }
+    }
+
+    if (send) {
+      for (const to of r.recipients) {
+        try {
+          await send(emailFor(r, to, siteUrl));
+          delivered++;
+        } catch (e) {
+          problems.push(`email: ${(e as Error).message}`);
+        }
+      }
+    }
+
+    // Nothing got through: release it so the next run tries again.
+    if (delivered === 0 && problems.length > 0) {
+      await supabase.rpc("unclaim_reminder", { sid: r.session_id });
+    }
+    results.push({ session: r.session_id, delivered, problems });
+  }
+
+  return NextResponse.json({ checked: new Date().toISOString(), sent: results });
+}
+
+function authorized(header: string | null): boolean {
+  const secret = process.env.CRON_SECRET;
+  if (!secret || !header) return false;
+  const a = Buffer.from(header);
+  const b = Buffer.from(`Bearer ${secret}`);
+  return a.length === b.length && timingSafeEqual(a, b);
+}

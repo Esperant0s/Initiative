@@ -6,9 +6,19 @@ import { CopyButton } from "@/components/copy-button";
 import { Heatmap } from "@/components/heatmap";
 import { requireUser, str } from "@/lib/session";
 import { formatRangeInZone } from "@/lib/timezones";
-import { type MemberAvailability, SLOT_MINUTES, addDays, bestWindows, buildHeatmap, mondayOf, slotKey } from "@/lib/tz";
+import { type MemberAvailability, SLOT_MINUTES, addDays, bestWindows, buildHeatmap, hoursAgoIso, mondayOf, slotKey } from "@/lib/tz";
 import { card, errorBox, input, label, okBox, primaryButton, secondaryButton } from "@/lib/ui";
-import { createPoll, deleteGroup, leaveGroup, removeMember, resetInvite } from "../actions";
+import {
+  cancelSession,
+  createPoll,
+  deleteGroup,
+  leaveGroup,
+  removeMember,
+  resetInvite,
+  saveReminderSettings,
+  scheduleSession,
+  testDiscord,
+} from "../actions";
 
 export default function GroupPage(props: PageProps<"/groups/[id]">) {
   return (
@@ -28,10 +38,18 @@ async function GroupContent({ params, searchParams }: PageProps<"/groups/[id]">)
   const { data: group } = await supabase.from("groups").select("id, name, owner_id, invite_code").eq("id", id).maybeSingle();
   if (!group) notFound();
 
-  const [{ data: memberRows }, { data: polls }] = await Promise.all([
+  const isOwner = group.owner_id === userId;
+  const recentCutoff = hoursAgoIso(12);
+  const [{ data: memberRows }, { data: polls }, { data: sessions }, { data: reminderInfo }, { data: settings }] = await Promise.all([
     supabase.from("group_members").select("user_id, role, profiles (display_name, timezone)").eq("group_id", id).order("joined_at"),
     supabase.from("polls").select("id, title, closed, created_at").eq("group_id", id).order("created_at", { ascending: false }),
+    supabase.from("sessions").select("id, title, starts_at, duration_minutes, created_by").eq("group_id", id).gte("starts_at", recentCutoff).order("starts_at").limit(10),
+    supabase.rpc("group_reminder_info", { gid: id }),
+    isOwner
+      ? supabase.from("group_settings").select("discord_webhook_url, remind_hours_before").eq("group_id", id).maybeSingle()
+      : Promise.resolve({ data: null }),
   ]);
+  const info = (reminderInfo as { discord_enabled: boolean; remind_hours_before: number }[] | null)?.[0];
   const members = (memberRows ?? []) as unknown as Member[];
   const memberIds = members.map((m) => m.user_id);
 
@@ -54,7 +72,6 @@ async function GroupContent({ params, searchParams }: PageProps<"/groups/[id]">)
   });
   const best = bestWindows(grid, Math.max(2, Math.min(members.length, withAvailability)));
 
-  const isOwner = group.owner_id === userId;
   const h = await headers();
   const origin = h.get("origin") ?? `${h.get("x-forwarded-proto") ?? "https"}://${h.get("host")}`;
   const inviteUrl = `${origin}/join/${group.invite_code}`;
@@ -120,6 +137,56 @@ async function GroupContent({ params, searchParams }: PageProps<"/groups/[id]">)
         <Heatmap grid={grid} dayLabels={dayLabels} names={names} total={members.length} />
       </section>
 
+      <section id="sessions" className={`${card} mb-6`}>
+        <h2 className="mb-1 text-lg font-medium">Upcoming sessions</h2>
+        <p className="mb-3 text-sm text-stone-600">
+          {info?.discord_enabled
+            ? `Reminders go to Discord and by email ${info.remind_hours_before} hours before.`
+            : `Email reminders go out ${info?.remind_hours_before ?? 24} hours before.`}{" "}
+          Schedule from a poll&apos;s winning time, or add one here.
+        </p>
+        {(sessions ?? []).length === 0 ? (
+          <p className="mb-4 text-sm text-stone-500">Nothing scheduled yet.</p>
+        ) : (
+          <ul className="mb-4 divide-y divide-stone-100">
+            {(sessions ?? []).map((s) => (
+              <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                <span>
+                  <span className="font-medium">{s.title}</span>
+                  <span className="ml-2 text-stone-600">{formatRangeInZone(new Date(s.starts_at), s.duration_minutes, timezone)}</span>
+                </span>
+                {(isOwner || s.created_by === userId) && (
+                  <form action={cancelSession}>
+                    <input type="hidden" name="group_id" value={id} />
+                    <input type="hidden" name="session_id" value={s.id} />
+                    <button className="text-xs text-red-700 underline">Cancel</button>
+                  </form>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        <details className="rounded-md border border-stone-200 p-4">
+          <summary className="cursor-pointer font-medium">Schedule a session</summary>
+          <form action={scheduleSession} className="mt-4 grid gap-4 sm:grid-cols-[1fr_auto_auto] sm:items-end">
+            <input type="hidden" name="group_id" value={id} />
+            <div>
+              <label htmlFor="s_title" className={label}>Title</label>
+              <input id="s_title" name="title" required maxLength={120} placeholder="Session 13" className={input} />
+            </div>
+            <div>
+              <label htmlFor="s_start" className={label}>Starts (your time)</label>
+              <input id="s_start" name="starts_at" type="datetime-local" required className={input} />
+            </div>
+            <div className="w-24">
+              <label htmlFor="s_hours" className={label}>Hours</label>
+              <input id="s_hours" name="duration_hours" type="number" min={0.5} max={24} step={0.5} defaultValue={4} className={input} />
+            </div>
+            <button className={`${primaryButton} sm:col-span-3 sm:justify-self-start`}>Schedule</button>
+          </form>
+        </details>
+      </section>
+
       <section id="polls" className={`${card} mb-6`}>
         <h2 className="mb-3 text-lg font-medium">Date polls</h2>
         {(polls ?? []).length === 0 ? (
@@ -160,6 +227,42 @@ async function GroupContent({ params, searchParams }: PageProps<"/groups/[id]">)
           </form>
         </details>
       </section>
+
+      {isOwner && (
+        <section id="reminders" className={`${card} mb-6`}>
+          <h2 className="mb-1 text-lg font-medium">Reminder settings</h2>
+          <p className="mb-4 text-sm text-stone-600">
+            Only you can see this. To post reminders in Discord: in your server, open the channel&apos;s settings, go to
+            Integrations, then Webhooks, create a webhook and copy its URL here. Discord shows the time in each
+            player&apos;s own time zone.
+          </p>
+          <form action={saveReminderSettings} className="space-y-4">
+            <input type="hidden" name="group_id" value={id} />
+            <div>
+              <label htmlFor="webhook" className={label}>Discord webhook URL (optional)</label>
+              <input
+                id="webhook"
+                name="discord_webhook_url"
+                type="url"
+                defaultValue={settings?.discord_webhook_url ?? ""}
+                placeholder="https://discord.com/api/webhooks/…"
+                className={`${input} font-mono text-sm`}
+              />
+            </div>
+            <div className="w-48">
+              <label htmlFor="hours_before" className={label}>Remind how many hours before?</label>
+              <input id="hours_before" name="remind_hours_before" type="number" min={1} max={168} defaultValue={settings?.remind_hours_before ?? 24} className={input} />
+            </div>
+            <button className={primaryButton}>Save</button>
+          </form>
+          {settings?.discord_webhook_url && (
+            <form action={testDiscord} className="mt-3">
+              <input type="hidden" name="group_id" value={id} />
+              <button className={secondaryButton}>Send a test message to Discord</button>
+            </form>
+          )}
+        </section>
+      )}
 
       <section className={card}>
         <h2 className="mb-3 text-lg font-medium">Members</h2>

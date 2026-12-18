@@ -184,3 +184,8 @@ export function bestWindows(grid: HeatCell[][], minPeople: number, minSlots = 2,
     .sort((a, b) => b.available.length - a.available.length || (b.endSlot - b.startSlot) - (a.endSlot - a.startSlot) || a.start.getTime() - b.start.getTime())
     .slice(0, limit);
 }
+
+/** ISO timestamp for `hours` ago (kept out of components so renders stay pure). */
+export function hoursAgoIso(hours: number): string {
+  return new Date(Date.now() - hours * 3600_000).toISOString();
+}
