@@ -2,6 +2,7 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import { Suspense } from "react";
 import { CopyButton } from "@/components/copy-button";
+import { GroupList } from "@/components/group-list";
 import { TimezoneField } from "@/components/timezone-field";
 import { requireUser, str } from "@/lib/session";
 import { allTimezones, formatInZone } from "@/lib/timezones";
@@ -24,11 +25,14 @@ async function DashboardContent({ searchParams }: Pick<PageProps<"/dashboard">, 
   const params = await searchParams;
   const { supabase, userId, displayName, timezone, emailReminders } = await requireUser("/dashboard");
 
-  const { data: memberships } = await supabase
-    .from("group_members")
-    .select("role, groups (id, name)")
-    .eq("user_id", userId)
+  // Your own order first (migration 0005), then oldest first. Before 0005 is
+  // run the position column doesn't exist (42703), so fall back to join order.
+  const membersQuery = () => supabase.from("group_members").select("role, groups (id, name)").eq("user_id", userId);
+  const ordered = await membersQuery()
+    .order("position", { ascending: true, nullsFirst: false })
     .order("joined_at", { ascending: true });
+  const { data: memberships } =
+    ordered.error?.code === "42703" ? await membersQuery().order("joined_at", { ascending: true }) : ordered;
 
   // Without generated types the joined row is untyped; each membership has one group.
   const rows = (memberships ?? []) as unknown as { role: string; groups: { id: string; name: string } | null }[];
@@ -52,6 +56,7 @@ async function DashboardContent({ searchParams }: Pick<PageProps<"/dashboard">, 
   ];
 
   const error = str(params.error);
+  const message = str(params.message);
 
   return (
     <main className="mx-auto w-full max-w-2xl px-6 py-12">
@@ -63,6 +68,7 @@ async function DashboardContent({ searchParams }: Pick<PageProps<"/dashboard">, 
       </div>
 
       {error && <p role="alert" className={errorBox}>{error}</p>}
+      {message && <p role="status" className={okBox}>{message}</p>}
 
       <section className={`${card} mb-6`}>
         <h2 className="mb-4 text-lg font-medium">Your groups</h2>
@@ -71,16 +77,7 @@ async function DashboardContent({ searchParams }: Pick<PageProps<"/dashboard">, 
             You&apos;re not in any groups yet. Create one below, or open an invite link from a friend.
           </p>
         ) : (
-          <ul className="mb-6 divide-y divide-stone-100">
-            {groups.map((g) => (
-              <li key={g.id} className="flex items-center justify-between py-2">
-                <Link href={`/groups/${g.id}`} className="font-medium underline-offset-2 hover:underline">
-                  {g.name}
-                </Link>
-                {g.role === "owner" && <span className="text-xs text-stone-500">Owner</span>}
-              </li>
-            ))}
-          </ul>
+          <GroupList groups={groups} />
         )}
         <form action={createGroup} className="flex gap-2">
           <input name="name" required maxLength={80} placeholder="New group name, e.g. Tuesday D&amp;D, Book club, Ski trip" className={input} aria-label="New group name" />

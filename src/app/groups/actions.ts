@@ -37,9 +37,11 @@ export async function resetInvite(formData: FormData) {
 
 export async function leaveGroup(formData: FormData) {
   const groupId = String(formData.get("group_id") ?? "");
-  const { supabase, userId } = await requireUser(`/groups/${groupId}`);
+  const back = backTo(formData, groupId);
+  const { supabase, userId } = await requireUser(back);
   const { error } = await supabase.from("group_members").delete().eq("group_id", groupId).eq("user_id", userId);
-  if (error) redirect(`/groups/${groupId}?error=${enc(error.message)}`);
+  if (error) redirect(withParam(back, "error", error.message));
+  revalidatePath("/dashboard");
   redirect("/dashboard");
 }
 
@@ -53,12 +55,59 @@ export async function removeMember(formData: FormData) {
   redirect(`/groups/${groupId}`);
 }
 
+/** Where a manage action came from: the dashboard list or the group page. */
+function backTo(formData: FormData, groupId: string) {
+  return formData.get("from") === "dashboard" ? "/dashboard" : `/groups/${groupId}`;
+}
+
+function withParam(path: string, key: string, value: string) {
+  return `${path}${path.includes("?") ? "&" : "?"}${key}=${enc(value)}`;
+}
+
 export async function deleteGroup(formData: FormData) {
   const groupId = String(formData.get("group_id") ?? "");
-  const { supabase } = await requireUser(`/groups/${groupId}`);
-  const { error } = await supabase.from("groups").delete().eq("id", groupId);
-  if (error) redirect(`/groups/${groupId}?error=${enc(error.message)}`);
-  redirect("/dashboard");
+  const back = backTo(formData, groupId);
+  const { supabase } = await requireUser(back);
+  // RLS silently skips rows you can't delete, so ask for the row back to tell.
+  const { data, error } = await supabase.from("groups").delete().eq("id", groupId).select("name");
+  if (error) redirect(withParam(back, "error", error.message));
+  if (!data?.length) redirect(withParam(back, "error", "Only the group's owner can delete it."));
+  revalidatePath("/dashboard");
+  redirect(withParam("/dashboard", "message", `Deleted "${data[0].name}".`));
+}
+
+export async function renameGroup(formData: FormData) {
+  const groupId = String(formData.get("group_id") ?? "");
+  const back = backTo(formData, groupId);
+  const { supabase } = await requireUser(back);
+  const name = String(formData.get("name") ?? "").trim().slice(0, 80);
+  if (!name) redirect(withParam(back, "error", "Give the group a name."));
+  const { data, error } = await supabase.from("groups").update({ name }).eq("id", groupId).select("id");
+  if (error) redirect(withParam(back, "error", error.message));
+  if (!data?.length) redirect(withParam(back, "error", "Only the group's owner can rename it."));
+  revalidatePath("/dashboard");
+  revalidatePath(`/groups/${groupId}`);
+  redirect(withParam(back, "message", "Group renamed."));
+}
+
+/**
+ * Saves the signed-in person's own order of their groups (top first). Called
+ * from the dashboard's list, so it returns an error instead of redirecting.
+ */
+export async function setGroupOrder(groupIds: string[]): Promise<{ error?: string }> {
+  const { supabase } = await requireUser("/dashboard");
+  const ids = groupIds.filter((id) => typeof id === "string").slice(0, 500);
+  const { error } = await supabase.rpc("set_group_order", { group_ids: ids });
+  if (error) {
+    // PGRST202: the function doesn't exist yet, so migration 0005 hasn't been run.
+    return {
+      error: error.code === "PGRST202"
+        ? "Couldn't save the new order: the database needs update 0005_group_order.sql."
+        : `Couldn't save the new order: ${error.message}`,
+    };
+  }
+  revalidatePath("/dashboard");
+  return {};
 }
 
 /**
