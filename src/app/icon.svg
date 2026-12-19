@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="14" fill="#1c1917"/>
+  <!-- A twenty-sided die seen face-on. -->
+  <g fill="none" stroke="#fbbf24" stroke-width="3.5" stroke-linejoin="round">
+    <path d="M32 8 53 20v24L32 56 11 44V20Z"/>
+    <path d="M32 18 45 40H19Z"/>
+    <path d="M32 8v10M53 20l-8 20M11 20l8 20M45 40l8 4M19 40l-8 4M32 56l-13-16M32 56l13-16"/>
+  </g>
+</svg>

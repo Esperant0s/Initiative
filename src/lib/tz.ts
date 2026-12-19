@@ -164,6 +164,13 @@ export function parseLocalDateTime(value: string): { date: CivilDate; minutes: n
   return { date: { year, month, day }, minutes: hour * 60 + minute };
 }
 
+/** An instant as a datetime-local input value ("2026-12-19T19:30") in a time zone. */
+export function toLocalInputValue(date: Date, timeZone: string): string {
+  const p = localParts(date, timeZone);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${p.year}-${pad(p.month)}-${pad(p.day)}T${pad(p.hour)}:${pad(p.minute)}`;
+}
+
 export type Window = { day: number; startSlot: number; endSlot: number; start: Date; available: string[] };
 
 /**

@@ -18,7 +18,7 @@ export function discordMessage(r: DueReminder, siteUrl: string) {
   const unix = Math.floor(new Date(r.starts_at).getTime() / 1000);
   const hours = r.duration_minutes / 60;
   return {
-    username: "Party Scheduler",
+    username: "Initiative",
     allowed_mentions: { parse: [] as string[] },
     embeds: [
       {

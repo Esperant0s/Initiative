@@ -14,9 +14,16 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+const description = "Find a time that works for the whole group. Shared scheduling for D&D campaigns, game nights and any plans with friends.";
+
 export const metadata: Metadata = {
-  title: "Party Scheduler",
-  description: "Shared scheduling for D&D groups, game nights and any plans with friends.",
+  // Absolute links for the preview image; on Vercel Next.js falls back to the production URL.
+  metadataBase: process.env.NEXT_PUBLIC_SITE_URL ? new URL(process.env.NEXT_PUBLIC_SITE_URL) : undefined,
+  title: { default: "Initiative", template: "%s · Initiative" },
+  description,
+  applicationName: "Initiative",
+  openGraph: { title: "Initiative", description, siteName: "Initiative", type: "website" },
+  twitter: { card: "summary_large_image", title: "Initiative", description },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

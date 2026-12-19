@@ -1,4 +1,4 @@
-# Party Scheduler
+# Initiative
 
 A shared scheduler for D&D groups (and any other plans with friends): accounts,
 shareable group links, weekly availability, date polls, reminders, all shown in

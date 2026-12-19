@@ -6,7 +6,7 @@ import { CopyButton } from "@/components/copy-button";
 import { Heatmap } from "@/components/heatmap";
 import { requireUser, str } from "@/lib/session";
 import { formatRangeInZone } from "@/lib/timezones";
-import { type MemberAvailability, SLOT_MINUTES, addDays, bestWindows, buildHeatmap, hoursAgoIso, mondayOf, slotKey, zonedToUtc } from "@/lib/tz";
+import { type MemberAvailability, SLOT_MINUTES, addDays, bestWindows, buildHeatmap, hoursAgoIso, mondayOf, slotKey, toLocalInputValue, zonedToUtc } from "@/lib/tz";
 import { card, errorBox, input, label, okBox, primaryButton, secondaryButton } from "@/lib/ui";
 import {
   cancelSession,
@@ -19,6 +19,7 @@ import {
   saveReminderSettings,
   scheduleSession,
   testDiscord,
+  updateSession,
 } from "../actions";
 
 export default function GroupPage(props: PageProps<"/groups/[id]">) {
@@ -173,11 +174,52 @@ async function GroupContent({ params, searchParams }: PageProps<"/groups/[id]">)
                   <span className="ml-2 text-stone-600">{formatRangeInZone(new Date(s.starts_at), s.duration_minutes, timezone)}</span>
                 </span>
                 {(isOwner || s.created_by === userId) && (
-                  <form action={cancelSession}>
-                    <input type="hidden" name="group_id" value={id} />
-                    <input type="hidden" name="session_id" value={s.id} />
-                    <button className="text-xs text-red-700 underline">Cancel</button>
-                  </form>
+                  <div className="flex items-start gap-3 has-[details[open]]:basis-full">
+                    <details className="flex-1">
+                      <summary className="cursor-pointer list-none text-xs text-stone-600 underline">Edit</summary>
+                      <form action={updateSession} className="mt-3 grid w-full gap-3 sm:grid-cols-[1fr_auto_auto] sm:items-end">
+                        <input type="hidden" name="group_id" value={id} />
+                        <input type="hidden" name="session_id" value={s.id} />
+                        <div>
+                          <label htmlFor={`e_title_${s.id}`} className={label}>Title</label>
+                          <input id={`e_title_${s.id}`} name="title" required maxLength={120} defaultValue={s.title} className={input} />
+                        </div>
+                        <div>
+                          <label htmlFor={`e_start_${s.id}`} className={label}>Starts (your time)</label>
+                          <input
+                            id={`e_start_${s.id}`}
+                            name="starts_at"
+                            type="datetime-local"
+                            required
+                            defaultValue={toLocalInputValue(new Date(s.starts_at), timezone)}
+                            className={input}
+                          />
+                        </div>
+                        <div className="w-24">
+                          <label htmlFor={`e_hours_${s.id}`} className={label}>Hours</label>
+                          <input
+                            id={`e_hours_${s.id}`}
+                            name="duration_hours"
+                            type="number"
+                            min={0.5}
+                            max={24}
+                            step={0.5}
+                            defaultValue={s.duration_minutes / 60}
+                            className={input}
+                          />
+                        </div>
+                        <div className="sm:col-span-3">
+                          <button className={secondaryButton}>Save changes</button>
+                          <p className="mt-1 text-xs text-stone-500">Changing the time sends a fresh reminder before the new time.</p>
+                        </div>
+                      </form>
+                    </details>
+                    <form action={cancelSession} className="self-start">
+                      <input type="hidden" name="group_id" value={id} />
+                      <input type="hidden" name="session_id" value={s.id} />
+                      <button className="text-xs text-red-700 underline">Cancel</button>
+                    </form>
+                  </div>
                 )}
               </li>
             ))}

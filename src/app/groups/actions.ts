@@ -249,6 +249,32 @@ export async function scheduleFromPoll(formData: FormData) {
   redirect(`/groups/${groupId}?message=${enc(`"${title}" is scheduled. The poll is now closed.`)}#sessions`);
 }
 
+/** Changes a session's title, time or length. A new time gets a fresh reminder (database trigger). */
+export async function updateSession(formData: FormData) {
+  const groupId = String(formData.get("group_id") ?? "");
+  const sessionId = String(formData.get("session_id") ?? "");
+  const back = `/groups/${groupId}`;
+  const { supabase, timezone } = await requireUser(back);
+
+  const title = String(formData.get("title") ?? "").trim().slice(0, 120);
+  const parsed = parseLocalDateTime(String(formData.get("starts_at") ?? ""));
+  const hours = Number(formData.get("duration_hours") ?? 4);
+  const duration = Math.round(Math.min(Math.max(Number.isFinite(hours) ? hours : 4, 0.25), 24) * 60);
+  if (!title || !parsed) redirect(`${back}?error=${enc("Give the session a title and a start time.")}#sessions`);
+
+  const startsAt = zonedToUtc(parsed.date, parsed.minutes, timezone).toISOString();
+  const { data, error } = await supabase
+    .from("sessions")
+    .update({ title, starts_at: startsAt, duration_minutes: duration })
+    .eq("id", sessionId)
+    .eq("group_id", groupId)
+    .select("id");
+  if (error) redirect(`${back}?error=${enc(error.message)}#sessions`);
+  if (!data?.length) redirect(`${back}?error=${enc("Only the person who scheduled it or the group owner can edit it.")}#sessions`);
+  revalidatePath(back);
+  redirect(`${back}?message=${enc("Session updated.")}#sessions`);
+}
+
 export async function cancelSession(formData: FormData) {
   const groupId = String(formData.get("group_id") ?? "");
   const sessionId = String(formData.get("session_id") ?? "");
@@ -289,7 +315,7 @@ export async function testDiscord(formData: FormData) {
   if (!url) redirect(`${back}?error=${enc("Save a Discord webhook first.")}#reminders`);
   try {
     await postToDiscord(url, {
-      username: "Party Scheduler",
+      username: "Initiative",
       content: "👋 Test message: session reminders for this group will be posted here.",
       allowed_mentions: { parse: [] },
     });

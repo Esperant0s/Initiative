@@ -7,6 +7,7 @@ import {
   parseLocalDateTime,
   slotAt,
   slotKey,
+  toLocalInputValue,
   zonedToUtc,
 } from "../tz";
 
@@ -119,5 +120,15 @@ describe("buildHeatmap with calendar busy times", () => {
     expect(grid[2][38].available).toEqual([]);
     expect(grid[2][39].available).toEqual(["a"]);
     expect(grid[2][40].available).toEqual(["a"]);
+  });
+});
+
+describe("toLocalInputValue", () => {
+  it("round-trips with parseLocalDateTime and zonedToUtc", () => {
+    const instant = new Date("2026-07-04T23:30:00Z");
+    const value = toLocalInputValue(instant, "America/New_York");
+    expect(value).toBe("2026-07-04T19:30");
+    const parsed = parseLocalDateTime(value)!;
+    expect(zonedToUtc(parsed.date, parsed.minutes, "America/New_York").toISOString()).toBe(instant.toISOString());
   });
 });
