@@ -7,7 +7,7 @@ import { Heatmap } from "@/components/heatmap";
 import { type Rsvp, SessionItem } from "@/components/session-item";
 import { requireUser, str } from "@/lib/session";
 import { formatRangeInZone } from "@/lib/timezones";
-import { type MemberAvailability, SLOT_MINUTES, addDays, bestWindows, buildHeatmap, hoursAgoIso, mondayOf, slotKey, zonedToUtc } from "@/lib/tz";
+import { type MemberAvailability, SLOT_MINUTES, addDays, awayToBusy, bestWindows, buildHeatmap, hoursAgoIso, mondayOf, slotKey, toLocalInputValue, zonedToUtc } from "@/lib/tz";
 import { card, errorBox, input, label, okBox, primaryButton, secondaryButton } from "@/lib/ui";
 import {
   createPoll,
@@ -66,7 +66,10 @@ async function GroupContent({ params, searchParams }: PageProps<"/groups/[id]">)
   const weekStart = zonedToUtc(monday, 0, timezone);
   const weekEnd = zonedToUtc(addDays(monday, 7), 0, timezone);
 
-  const [{ data: slots }, { data: busyRows }] = await Promise.all([
+  // Away dates are whole days in each person's zone; a day either side catches every zone.
+  const weekFirstDay = toLocalInputValue(new Date(weekStart.getTime() - 86400_000), "UTC").slice(0, 10);
+  const weekLastDay = toLocalInputValue(new Date(weekEnd.getTime() + 86400_000), "UTC").slice(0, 10);
+  const [{ data: slots }, { data: busyRows }, { data: awayRows }] = await Promise.all([
     supabase.from("weekly_availability").select("user_id, weekday, slot").in("user_id", memberIds),
     supabase
       .from("calendar_busy")
@@ -74,15 +77,26 @@ async function GroupContent({ params, searchParams }: PageProps<"/groups/[id]">)
       .in("user_id", memberIds)
       .lt("starts_at", weekEnd.toISOString())
       .gt("ends_at", weekStart.toISOString()),
+    supabase
+      .from("away_periods")
+      .select("user_id, starts_on, ends_on, note")
+      .in("user_id", memberIds)
+      .lte("starts_on", weekLastDay)
+      .gte("ends_on", weekFirstDay),
   ]);
 
   const availability: MemberAvailability[] = members.map((m) => ({
     id: m.user_id,
     timezone: m.profiles?.timezone ?? "UTC",
     slots: new Set((slots ?? []).filter((s) => s.user_id === m.user_id).map((s) => slotKey(s.weekday, s.slot))),
-    busy: (busyRows ?? [])
-      .filter((b) => b.user_id === m.user_id)
-      .map((b) => [Date.parse(b.starts_at), Date.parse(b.ends_at)] as [number, number]),
+    busy: [
+      ...(busyRows ?? [])
+        .filter((b) => b.user_id === m.user_id)
+        .map((b) => [Date.parse(b.starts_at), Date.parse(b.ends_at)] as [number, number]),
+      ...(awayRows ?? [])
+        .filter((a) => a.user_id === m.user_id)
+        .map((a) => awayToBusy(a.starts_on, a.ends_on, m.profiles?.timezone ?? "UTC")),
+    ],
   }));
   const withCalendar = new Set((busyRows ?? []).map((b) => b.user_id)).size;
   const names = Object.fromEntries(members.map((m) => [m.user_id, m.profiles?.display_name ?? "?"]));
@@ -137,9 +151,10 @@ async function GroupContent({ params, searchParams }: PageProps<"/groups/[id]">)
         </div>
         <p className="mb-4 text-sm text-stone-600">
           {withAvailability} of {members.length} members have set their availability. Shown in your time zone
-          ({timezone.replaceAll("_", " ")}).{withCalendar > 0 && ` Calendar events from ${withCalendar} ${withCalendar === 1 ? "person" : "people"} count as busy.`} Hover a
-          square to see who&apos;s free.{" "}
-          <Link href={`/availability?back=/groups/${id}`} className="underline">Edit yours</Link>
+          ({timezone.replaceAll("_", " ")}).{withCalendar > 0 && ` Calendar events from ${withCalendar} ${withCalendar === 1 ? "person" : "people"} count as busy.`} Tap or hover
+          a square to see who&apos;s free.{" "}
+          <Link href={`/availability?back=/groups/${id}`} className="underline">Edit yours</Link> or{" "}
+          <Link href={`/availability?back=/groups/${id}#away`} className="underline">add days you&apos;re away</Link>.
         </p>
 
         {best.length > 0 && (
@@ -156,6 +171,13 @@ async function GroupContent({ params, searchParams }: PageProps<"/groups/[id]">)
               ))}
             </ul>
           </div>
+        )}
+
+        {(awayRows ?? []).length > 0 && (
+          <p className="mb-3 text-sm text-stone-600">
+            <span className="font-medium">Away this week:</span>{" "}
+            {[...new Set((awayRows ?? []).map((a) => names[a.user_id]))].join(", ")}.
+          </p>
         )}
 
         <Heatmap grid={grid} dayLabels={dayLabels} names={names} total={members.length} />

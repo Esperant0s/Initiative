@@ -31,3 +31,36 @@ export async function saveAvailability(formData: FormData) {
   if (back.startsWith("/groups/")) redirect(back);
   redirect("/availability?saved=1");
 }
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+function back(formData: FormData, params: string): never {
+  const to = String(formData.get("back") ?? "");
+  const qs = new URLSearchParams(params);
+  if (to.startsWith("/groups/")) qs.set("back", to);
+  redirect(`/availability?${qs}#away`);
+}
+
+/** Adds days you can't make anything, whatever your usual week says. */
+export async function addAway(formData: FormData) {
+  const { supabase, userId } = await requireUser("/availability");
+  const startsOn = String(formData.get("starts_on") ?? "");
+  const endsOn = String(formData.get("ends_on") ?? "") || startsOn;
+  const note = String(formData.get("note") ?? "").trim().slice(0, 100) || null;
+
+  if (!DATE.test(startsOn) || !DATE.test(endsOn)) back(formData, "error=" + encodeURIComponent("Pick the day you're away."));
+  if (endsOn < startsOn) back(formData, "error=" + encodeURIComponent("The last day is before the first day."));
+
+  const { error } = await supabase.from("away_periods").insert({ user_id: userId, starts_on: startsOn, ends_on: endsOn, note });
+  if (error) back(formData, "error=" + encodeURIComponent(error.message));
+  revalidatePath("/availability");
+  back(formData, "away=added");
+}
+
+export async function removeAway(formData: FormData) {
+  const { supabase } = await requireUser("/availability");
+  const { error } = await supabase.from("away_periods").delete().eq("id", String(formData.get("id") ?? ""));
+  if (error) back(formData, "error=" + encodeURIComponent(error.message));
+  revalidatePath("/availability");
+  back(formData, "");
+}

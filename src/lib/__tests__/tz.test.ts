@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  awayToBusy,
   bestWindows,
   buildHeatmap,
   mondayOf,
@@ -130,5 +131,20 @@ describe("toLocalInputValue", () => {
     expect(value).toBe("2026-07-04T19:30");
     const parsed = parseLocalDateTime(value)!;
     expect(zonedToUtc(parsed.date, parsed.minutes, "America/New_York").toISOString()).toBe(instant.toISOString());
+  });
+});
+
+describe("awayToBusy", () => {
+  it("covers whole days in the person's own zone", () => {
+    const [start, end] = awayToBusy("2026-12-28", "2026-12-29", "Asia/Tokyo");
+    expect(new Date(start).toISOString()).toBe("2026-12-27T15:00:00.000Z");
+    expect(new Date(end).toISOString()).toBe("2026-12-29T15:00:00.000Z");
+  });
+
+  it("blanks those days out of the heatmap", () => {
+    const week = { year: 2026, month: 12, day: 28 };
+    const slots = new Set(Array.from({ length: 7 }, (_, d) => slotKey(d, 38)));
+    const grid = buildHeatmap(week, "UTC", [{ id: "a", timezone: "UTC", slots, busy: [awayToBusy("2026-12-29", "2026-12-29", "UTC")] }]);
+    expect(grid.map((row) => row[38].available.length)).toEqual([1, 0, 1, 1, 1, 1, 1]);
   });
 });
