@@ -3,7 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
+import { announce, newPollMessage, newSessionMessage, siteUrl } from "@/lib/announce";
 import { isDiscordWebhook, postToDiscord } from "@/lib/reminders";
+import { type Series, extendSeries, formatDate, repeatLabel } from "@/lib/series";
 import { parseLocalDateTime, zonedToUtc } from "@/lib/tz";
 
 const enc = encodeURIComponent;
@@ -117,7 +119,7 @@ export async function setGroupOrder(groupIds: string[]): Promise<{ error?: strin
 export async function createPoll(formData: FormData) {
   const groupId = String(formData.get("group_id") ?? "");
   const back = `/groups/${groupId}`;
-  const { supabase, userId, timezone } = await requireUser(back);
+  const { supabase, userId, timezone, displayName } = await requireUser(back);
 
   const title = String(formData.get("title") ?? "").trim().slice(0, 120);
   const hours = Number(formData.get("duration_hours") ?? 4);
@@ -132,9 +134,13 @@ export async function createPoll(formData: FormData) {
   if (!title) redirect(`${back}?error=${enc("Give the poll a title.")}#polls`);
   if (unique.length === 0) redirect(`${back}?error=${enc("Add at least one date and time.")}#polls`);
 
+  const closesParsed = parseLocalDateTime(String(formData.get("closes_at") ?? ""));
+  const closesAt = closesParsed ? zonedToUtc(closesParsed.date, closesParsed.minutes, timezone).toISOString() : null;
+  if (closesAt && Date.parse(closesAt) <= Date.now()) redirect(`${back}?error=${enc("The voting deadline has already passed.")}#polls`);
+
   const { data: poll, error } = await supabase
     .from("polls")
-    .insert({ group_id: groupId, title, created_by: userId })
+    .insert({ group_id: groupId, title, created_by: userId, closes_at: closesAt })
     .select("id")
     .single();
   if (error || !poll) redirect(`${back}?error=${enc(error?.message ?? "Could not create the poll.")}`);
@@ -147,6 +153,10 @@ export async function createPoll(formData: FormData) {
     redirect(`${back}?error=${enc(optError.message)}`);
   }
 
+  await announce(
+    groupId,
+    newPollMessage({ id: poll.id, title, group_id: groupId, options: unique.length, closes_at: closesAt, by: displayName }, siteUrl()),
+  );
   redirect(`${back}/polls/${poll.id}`);
 }
 
@@ -201,7 +211,7 @@ export async function deletePoll(formData: FormData) {
 export async function scheduleSession(formData: FormData) {
   const groupId = String(formData.get("group_id") ?? "");
   const back = `/groups/${groupId}`;
-  const { supabase, userId, timezone } = await requireUser(back);
+  const { supabase, userId, timezone, displayName } = await requireUser(back);
 
   const title = String(formData.get("title") ?? "").trim().slice(0, 120);
   const parsed = parseLocalDateTime(String(formData.get("starts_at") ?? ""));
@@ -209,11 +219,56 @@ export async function scheduleSession(formData: FormData) {
   const duration = Math.round(Math.min(Math.max(hours, 0.25), 24) * 60);
   if (!title || !parsed) redirect(`${back}?error=${enc("Give the session a title and a start time.")}#sessions`);
 
+  const repeatWeeks = Math.trunc(Number(formData.get("repeat_weeks") ?? 0));
+  if (repeatWeeks >= 1 && repeatWeeks <= 4) {
+    const untilRaw = String(formData.get("until_date") ?? "");
+    const until = /^\d{4}-\d{2}-\d{2}$/.test(untilRaw) ? untilRaw : null;
+    if (until && until < formatDate(parsed.date)) redirect(`${back}?error=${enc("The repeat-until date is before the first session.")}#sessions`);
+    const { data: series, error } = await supabase
+      .from("session_series")
+      .insert({
+        group_id: groupId,
+        title,
+        notes: notesFrom(formData),
+        timezone,
+        first_date: formatDate(parsed.date),
+        start_minutes: parsed.minutes,
+        duration_minutes: duration,
+        interval_weeks: repeatWeeks,
+        until_date: until,
+        created_by: userId,
+      })
+      .select()
+      .single();
+    if (error) redirect(`${back}?error=${enc(error.message)}#sessions`);
+    const problem = await extendSeries(supabase, series as Series);
+    if (problem) redirect(`${back}?error=${enc(problem)}#sessions`);
+    const { data: first } = await supabase
+      .from("sessions")
+      .select("starts_at")
+      .eq("series_id", series.id)
+      .order("starts_at")
+      .limit(1)
+      .maybeSingle();
+    if (first) {
+      await announce(
+        groupId,
+        newSessionMessage(
+          { title, group_id: groupId, starts_at: first.starts_at, notes: notesFrom(formData), repeat: `${repeatLabel(repeatWeeks)}${until ? ` until ${until}` : ""}`, by: displayName },
+          siteUrl(),
+        ),
+      );
+    }
+    revalidatePath(back);
+    redirect(`${back}?message=${enc(`${repeatLabel(repeatWeeks)}: the next few sessions are on the list. More get added as time goes on.`)}#sessions`);
+  }
+
   const startsAt = zonedToUtc(parsed.date, parsed.minutes, timezone).toISOString();
   const { error } = await supabase
     .from("sessions")
     .insert({ group_id: groupId, title, notes: notesFrom(formData), starts_at: startsAt, duration_minutes: duration, created_by: userId });
   if (error) redirect(`${back}?error=${enc(error.message)}#sessions`);
+  await announce(groupId, newSessionMessage({ title, group_id: groupId, starts_at: startsAt, notes: notesFrom(formData), by: displayName }, siteUrl()));
   revalidatePath(back);
   redirect(`${back}?message=${enc("Session scheduled.")}#sessions`);
 }
@@ -224,7 +279,7 @@ export async function scheduleFromPoll(formData: FormData) {
   const pollId = String(formData.get("poll_id") ?? "");
   const optionId = String(formData.get("option_id") ?? "");
   const back = `/groups/${groupId}/polls/${pollId}`;
-  const { supabase, userId } = await requireUser(back);
+  const { supabase, userId, displayName } = await requireUser(back);
 
   const { data: option } = await supabase
     .from("poll_options")
@@ -245,6 +300,7 @@ export async function scheduleFromPoll(formData: FormData) {
   });
   if (error) redirect(`${back}?error=${enc(error.message)}`);
   await supabase.from("polls").update({ closed: true }).eq("id", pollId);
+  await announce(groupId, newSessionMessage({ title, group_id: groupId, starts_at: option.starts_at, by: displayName }, siteUrl()));
   revalidatePath(`/groups/${groupId}`);
   redirect(`/groups/${groupId}?message=${enc(`"${title}" is scheduled. The poll is now closed.`)}#sessions`);
 }
@@ -305,6 +361,28 @@ export async function setRsvp(formData: FormData) {
   redirect(`${back}#session-${sessionId}`);
 }
 
+/** Ends a repeating schedule: its sessions from now on are removed, past ones stay. */
+export async function stopSeries(formData: FormData) {
+  const groupId = String(formData.get("group_id") ?? "");
+  const seriesId = String(formData.get("series_id") ?? "");
+  const back = `/groups/${groupId}`;
+  const { supabase } = await requireUser(back);
+
+  // Remove what's still to come, then the series itself (past sessions keep their history).
+  // Both are limited to its creator or the group owner by the database.
+  const { error: sessionsError } = await supabase
+    .from("sessions")
+    .delete()
+    .eq("series_id", seriesId)
+    .gt("starts_at", new Date().toISOString());
+  if (sessionsError) redirect(`${back}?error=${enc(sessionsError.message)}#sessions`);
+  const { data: gone, error } = await supabase.from("session_series").delete().eq("id", seriesId).eq("group_id", groupId).select("id");
+  if (error) redirect(`${back}?error=${enc(error.message)}#sessions`);
+  if (!gone?.length) redirect(`${back}?error=${enc("Only the person who set it up or the group owner can stop it.")}#sessions`);
+  revalidatePath(back);
+  redirect(`${back}?message=${enc("It no longer repeats. Upcoming sessions from it were removed.")}#sessions`);
+}
+
 export async function cancelSession(formData: FormData) {
   const groupId = String(formData.get("group_id") ?? "");
   const sessionId = String(formData.get("session_id") ?? "");
@@ -330,7 +408,7 @@ export async function saveReminderSettings(formData: FormData) {
 
   const { error } = await supabase
     .from("group_settings")
-    .upsert({ group_id: groupId, discord_webhook_url: webhook || null, remind_hours_before: hours });
+    .upsert({ group_id: groupId, discord_webhook_url: webhook || null, remind_hours_before: hours, announce: formData.get("announce") === "on" });
   if (error) redirect(`${back}?error=${enc(error.message)}#reminders`);
   revalidatePath(back);
   redirect(`${back}?message=${enc("Reminder settings saved.")}#reminders`);
@@ -346,7 +424,7 @@ export async function testDiscord(formData: FormData) {
   try {
     await postToDiscord(url, {
       username: "Initiative",
-      content: "👋 Test message: session reminders for this group will be posted here.",
+      content: "👋 Test message: reminders and news for this group will be posted here.",
       allowed_mentions: { parse: [] },
     });
   } catch (e) {

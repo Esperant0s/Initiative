@@ -116,6 +116,27 @@ use Supabase's instead. Both are free.
 Each session is reminded once. Moving a session to a new time sends a fresh reminder. If
 every delivery fails (for example, Discord is down), the next run tries again.
 
+## Send sign-up and password emails as Initiative
+
+Out of the box, Supabase sends the "confirm your email" and "reset your password"
+emails from its own address, with a plain template, and the link only works in the
+browser where you asked for it. To send them from your own address with Initiative's
+look (and links that work on any device):
+
+1. **Use your own email account.** In Supabase go to *Authentication > Emails > SMTP
+   Settings* and turn on custom SMTP. Use the same Gmail details as the reminders above
+   (host `smtp.gmail.com`, port `465`, your Gmail address, the 16-letter app password),
+   with sender name `Initiative`.
+2. **Check the redirect list.** Under *Authentication > URL Configuration*, the Site URL
+   should be your site's address and *Redirect URLs* should include
+   `https://your-site.vercel.app/**`. The links in the new emails go through it.
+3. **Paste the templates.** Under *Authentication > Emails > Templates*:
+   - *Confirm signup*: subject `Confirm your Initiative account`, body from
+     `supabase/email-templates/confirm-signup.html`.
+   - *Reset password*: subject `Reset your Initiative password`, body from
+     `supabase/email-templates/reset-password.html`.
+4. Sign up with a spare email address, or use "Forgot your password?", to check they arrive.
+
 ## Deploy for free
 
 1. Push this repo to GitHub.

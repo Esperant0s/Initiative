@@ -1,4 +1,5 @@
-import { cancelSession, setRsvp, updateSession } from "@/app/groups/actions";
+import { cancelSession, setRsvp, stopSeries, updateSession } from "@/app/groups/actions";
+import { repeatLabel } from "@/lib/series";
 import { formatRangeInZone } from "@/lib/timezones";
 import { toLocalInputValue } from "@/lib/tz";
 import { input, label, secondaryButton } from "@/lib/ui";
@@ -30,6 +31,8 @@ export function SessionItem({
   answers,
   userId,
   past,
+  series,
+  canStopSeries,
 }: {
   session: SessionRow;
   groupId: string;
@@ -40,6 +43,9 @@ export function SessionItem({
   userId: string;
   /** Already started, so answering no longer makes sense. */
   past: boolean;
+  /** The repeating schedule this session belongs to, if any. */
+  series?: { id: string; interval_weeks: number };
+  canStopSeries?: boolean;
 }) {
   const mine = answers.get(userId);
   const by = (a: Rsvp | undefined) => members.filter((m) => answers.get(m.id) === a).map((m) => m.name);
@@ -56,14 +62,24 @@ export function SessionItem({
         <span>
           <span className="font-medium">{s.title}</span>
           <span className="ml-2 text-stone-600">{formatRangeInZone(new Date(s.starts_at), s.duration_minutes, timezone)}</span>
+          {series && <span className="ml-2 rounded bg-stone-100 px-1.5 py-0.5 text-xs text-stone-600">🔁 {repeatLabel(series.interval_weeks)}</span>}
         </span>
-        {canManage && (
-          <form action={cancelSession}>
-            <input type="hidden" name="group_id" value={groupId} />
-            <input type="hidden" name="session_id" value={s.id} />
-            <button className="text-xs text-red-700 underline">Cancel</button>
-          </form>
-        )}
+        <span className="flex gap-3">
+          {canManage && (
+            <form action={cancelSession}>
+              <input type="hidden" name="group_id" value={groupId} />
+              <input type="hidden" name="session_id" value={s.id} />
+              <button className="text-xs text-red-700 underline">{series ? "Skip this one" : "Cancel"}</button>
+            </form>
+          )}
+          {series && canStopSeries && (
+            <form action={stopSeries}>
+              <input type="hidden" name="group_id" value={groupId} />
+              <input type="hidden" name="series_id" value={series.id} />
+              <button className="text-xs text-red-700 underline">Stop repeating</button>
+            </form>
+          )}
+        </span>
       </div>
 
       {s.notes && <p className="mt-1 whitespace-pre-wrap text-stone-700">📝 {s.notes}</p>}
@@ -138,6 +154,7 @@ export function SessionItem({
               <button className={secondaryButton}>Save changes</button>
               <p className="mt-1 text-xs text-stone-500">
                 Changing the time sends a fresh reminder and clears everyone&apos;s answers so they can say again.
+                {series && " This changes only this one, not the rest of the series."}
               </p>
             </div>
           </form>

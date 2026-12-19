@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { requireUser, str } from "@/lib/session";
-import { formatRangeInZone } from "@/lib/timezones";
+import { formatInZone, formatRangeInZone } from "@/lib/timezones";
 import { card, errorBox, okBox, primaryButton, secondaryButton } from "@/lib/ui";
 import { deletePoll, saveVotes, scheduleFromPoll, setPollClosed } from "../../../actions";
 
@@ -32,7 +32,7 @@ async function PollContent({ params, searchParams }: PageProps<"/groups/[id]/pol
 
   const { data: poll } = await supabase
     .from("polls")
-    .select("id, title, closed, created_by, group_id, groups (name, owner_id)")
+    .select("id, title, closed, closes_at, created_by, group_id, groups (name, owner_id)")
     .eq("id", pollId)
     .eq("group_id", id)
     .maybeSingle();
@@ -68,7 +68,11 @@ async function PollContent({ params, searchParams }: PageProps<"/groups/[id]/pol
       <Link href={`/groups/${id}#polls`} className="text-sm text-stone-500 hover:underline">&larr; {group?.name ?? "Group"}</Link>
       <h1 className="mt-2 mb-1 text-3xl font-semibold">{poll.title}</h1>
       <p className="mb-6 text-sm text-stone-600">
-        {poll.closed ? "This poll is closed." : "Pick an answer for every time, then save."} Times are in your time zone (
+        {poll.closed ? "This poll is closed." : "Pick an answer for every time, then save."}{" "}
+        {!poll.closed && poll.closes_at && (
+          <strong className="font-medium text-amber-800">Voting closes {formatInZone(new Date(poll.closes_at), timezone)}. </strong>
+        )}
+        Times are in your time zone (
         {timezone.replaceAll("_", " ")}).
       </p>
 

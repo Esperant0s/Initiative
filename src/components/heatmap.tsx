@@ -1,3 +1,6 @@
+"use client";
+
+import { useState } from "react";
 import { type HeatCell, WEEKDAYS, slotLabel } from "@/lib/tz";
 
 /** Colour from white (nobody) to deep green (everyone). */
@@ -11,6 +14,11 @@ function shade(count: number, total: number): string {
   return "bg-emerald-100";
 }
 
+/**
+ * Week grid of who's free. Hovering shows a tooltip on computers; tapping (or
+ * clicking) a square shows who's free and who isn't underneath, which is how
+ * it works on phones.
+ */
 export function Heatmap({
   grid,
   dayLabels,
@@ -22,41 +30,79 @@ export function Heatmap({
   names: Record<string, string>;
   total: number;
 }) {
+  const [picked, setPicked] = useState<{ day: number; slot: number } | null>(null);
+  const cell = picked ? grid[picked.day][picked.slot] : null;
+  const free = cell ? cell.available.map((id) => names[id] ?? "?") : [];
+  const notFree = cell ? Object.entries(names).filter(([id]) => !cell.available.includes(id)).map(([, n]) => n) : [];
+
   return (
-    <div className="overflow-x-auto rounded-md border border-stone-200">
-      <table className="w-full border-collapse text-xs">
-        <thead>
-          <tr>
-            <th className="w-14" />
-            {WEEKDAYS.map((d, i) => (
-              <th key={d} className="py-1 font-medium text-stone-600">
-                {d}
-                <span className="block font-normal text-stone-400">{dayLabels[i]}</span>
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {grid[0].map((_, slot) => (
-            <tr key={slot}>
-              <td className="pr-2 text-right align-top leading-none text-stone-400">
-                {slot % 2 === 0 ? slotLabel(slot) : ""}
-              </td>
-              {grid.map((row, day) => {
-                const cell = row[slot];
-                const who = cell.available.map((id) => names[id] ?? "?");
-                return (
-                  <td
-                    key={day}
-                    title={`${WEEKDAYS[day]} ${slotLabel(slot)}: ${who.length}/${total} free${who.length ? ` (${who.join(", ")})` : ""}`}
-                    className={`h-4 border-l border-stone-100 ${slot % 2 === 0 ? "border-t border-t-stone-200" : ""} ${shade(who.length, total)}`}
-                  />
-                );
-              })}
+    <div>
+      <div className="overflow-x-auto rounded-md border border-stone-200">
+        <table className="w-full table-fixed border-collapse text-xs">
+          <thead>
+            <tr>
+              <th className="w-14" />
+              {WEEKDAYS.map((d, i) => (
+                <th key={d} className="py-1 font-medium text-stone-600">
+                  {d}
+                  <span className="block font-normal text-stone-400">{dayLabels[i]}</span>
+                </th>
+              ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {grid[0].map((_, slot) => (
+              <tr key={slot}>
+                <td className="pr-2 text-right align-top leading-none text-stone-400">
+                  {slot % 2 === 0 ? slotLabel(slot) : ""}
+                </td>
+                {grid.map((row, day) => {
+                  const who = row[slot].available.map((id) => names[id] ?? "?");
+                  const label = `${WEEKDAYS[day]} ${slotLabel(slot)}: ${who.length}/${total} free${who.length ? ` (${who.join(", ")})` : ""}`;
+                  const isPicked = picked?.day === day && picked.slot === slot;
+                  return (
+                    <td
+                      key={day}
+                      className={`border-l border-stone-100 p-0 ${slot % 2 === 0 ? "border-t border-t-stone-200" : ""} ${shade(who.length, total)}`}
+                    >
+                      <button
+                        type="button"
+                        title={label}
+                        aria-label={label}
+                        aria-pressed={isPicked}
+                        onClick={() => setPicked(isPicked ? null : { day, slot })}
+                        className={`block h-5 w-full cursor-pointer sm:h-4 ${isPicked ? "outline-2 -outline-offset-2 outline-stone-900" : ""}`}
+                      />
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div aria-live="polite" className="sticky bottom-2 z-10 mt-2 min-h-10 text-sm">
+        {picked && cell ? (
+          <div className="flex items-start justify-between gap-2 rounded-md border border-stone-200 bg-stone-100 p-2 shadow-sm">
+            <p>
+              <span className="font-medium">
+                {WEEKDAYS[picked.day]} {dayLabels[picked.day]}, {slotLabel(picked.slot)}
+              </span>
+              <span className="ml-1 text-stone-600">
+                · {free.length} of {total} free
+              </span>
+              {free.length > 0 && <span className="block text-emerald-800">Free: {free.join(", ")}</span>}
+              {notFree.length > 0 && <span className="block text-stone-500">Not free: {notFree.join(", ")}</span>}
+            </p>
+            <button type="button" onClick={() => setPicked(null)} className="text-xs text-stone-500 underline">
+              Close
+            </button>
+          </div>
+        ) : (
+          <p className="text-xs text-stone-400">Tap a square to see who&apos;s free then.</p>
+        )}
+      </div>
     </div>
   );
 }

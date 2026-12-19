@@ -155,6 +155,18 @@ export function buildHeatmap(
   return grid;
 }
 
+/**
+ * Whole days away ("2026-12-28" to "2027-01-02", in the person's own zone) as
+ * a busy block [startMs, endMs] running from midnight to midnight there.
+ */
+export function awayToBusy(startsOn: string, endsOn: string, timeZone: string): [number, number] {
+  const parse = (s: string): CivilDate => {
+    const [year, month, day] = s.split("-").map(Number);
+    return { year, month, day };
+  };
+  return [zonedToUtc(parse(startsOn), 0, timeZone).getTime(), zonedToUtc(addDays(parse(endsOn), 1), 0, timeZone).getTime()];
+}
+
 /** Parses an <input type="datetime-local"> value ("2026-12-18T19:30"). */
 export function parseLocalDateTime(value: string): { date: CivilDate; minutes: number } | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value);
