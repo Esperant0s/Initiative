@@ -1,4 +1,5 @@
 import { createServerClient } from "@supabase/ssr";
+import { io } from "next/cache";
 import { cookies } from "next/headers";
 import { supabaseKey, supabaseUrl } from "./env";
 
@@ -7,6 +8,9 @@ import { supabaseKey, supabaseUrl } from "./env";
  * Create a new one per request; never share it between requests.
  */
 export async function createClient() {
+  // The Supabase client reads the clock (to check token expiry). Tell Next.js
+  // this is per-request work so it isn't attempted while prerendering.
+  await io();
   const cookieStore = await cookies();
 
   return createServerClient(supabaseUrl(), supabaseKey(), {
