@@ -1,17 +1,37 @@
 import { formatRangeInZone } from "./timezones";
 
-export type Recipient = { name: string; email: string; timezone: string };
+export type Rsvp = "yes" | "maybe" | "no";
+export type Recipient = { name: string; email: string; timezone: string; rsvp?: Rsvp | null };
+export type Attendee = { name: string; rsvp: Rsvp | null };
 
 export type DueReminder = {
   session_id: string;
   title: string;
+  notes?: string | null;
   starts_at: string;
   duration_minutes: number;
   group_id: string;
   group_name: string;
   discord_webhook_url: string | null;
   recipients: Recipient[];
+  attendance?: Attendee[];
 };
+
+/** "Going: Ana, Bo · Maybe: Cy · No answer yet: Di" (empty groups left out). */
+export function attendanceLine(people: Attendee[]): string {
+  const pick = (a: Rsvp | null) => people.filter((p) => p.rsvp === a).map((p) => p.name);
+  return (
+    [
+      ["Going", pick("yes")],
+      ["Maybe", pick("maybe")],
+      ["Can't make it", pick("no")],
+      ["No answer yet", pick(null)],
+    ] as const
+  )
+    .filter(([, names]) => names.length > 0)
+    .map(([label, names]) => `${label}: ${names.join(", ")}`)
+    .join(" · ");
+}
 
 /** Discord shows <t:…> timestamps in each reader's own time zone. */
 export function discordMessage(r: DueReminder, siteUrl: string) {
@@ -23,7 +43,14 @@ export function discordMessage(r: DueReminder, siteUrl: string) {
     embeds: [
       {
         title: `📅 ${r.title}`,
-        description: `**${r.group_name}** meets <t:${unix}:F> (<t:${unix}:R>), for about ${hours % 1 ? hours.toFixed(1) : hours} hours.`,
+        description: [
+          `**${r.group_name}** meets <t:${unix}:F> (<t:${unix}:R>), for about ${hours % 1 ? hours.toFixed(1) : hours} hours.`,
+          r.notes ? `\n📝 ${r.notes}` : "",
+          r.attendance?.length ? `\n${attendanceLine(r.attendance)}` : "",
+        ]
+          .filter(Boolean)
+          .join("\n")
+          .slice(0, 4000),
         url: siteUrl ? `${siteUrl}/groups/${r.group_id}` : undefined,
         color: 0x059669,
       },
@@ -36,11 +63,21 @@ export function emailFor(r: DueReminder, to: Recipient, siteUrl: string) {
   const zone = to.timezone.replaceAll("_", " ");
   const link = siteUrl ? `${siteUrl}/groups/${r.group_id}` : "";
   const subject = `Reminder: ${r.title} (${r.group_name})`;
+  const answer =
+    to.rsvp === "yes"
+      ? "You said you're going."
+      : to.rsvp === "maybe"
+        ? "You said maybe. Let the group know if you can make it."
+        : "You haven't said if you're coming yet. Answer on the group page.";
   const text = [
     `Hi ${to.name},`,
     "",
     `${r.group_name} is meeting soon:`,
     `${r.title}: ${when} (${zone})`,
+    ...(r.notes ? ["", `Note: ${r.notes}`] : []),
+    "",
+    answer,
+    ...(r.attendance?.length ? [attendanceLine(r.attendance)] : []),
     "",
     ...(link ? [`Group page: ${link}`, ""] : []),
     "You can turn off email reminders on your dashboard.",
@@ -48,6 +85,8 @@ export function emailFor(r: DueReminder, to: Recipient, siteUrl: string) {
   const html = `<p>Hi ${esc(to.name)},</p>
 <p><strong>${esc(r.group_name)}</strong> is meeting soon:</p>
 <p style="font-size:18px"><strong>${esc(r.title)}</strong><br>${esc(when)} <span style="color:#78716c">(${esc(zone)})</span></p>
+${r.notes ? `<p style="white-space:pre-wrap">📝 ${esc(r.notes)}</p>` : ""}
+<p>${esc(answer)}${r.attendance?.length ? `<br><span style="color:#78716c">${esc(attendanceLine(r.attendance))}</span>` : ""}</p>
 ${link ? `<p><a href="${esc(link)}">Open the group</a></p>` : ""}
 <p style="color:#78716c;font-size:12px">You can turn off email reminders on your dashboard.</p>`;
   return { to: to.email, subject, text, html };

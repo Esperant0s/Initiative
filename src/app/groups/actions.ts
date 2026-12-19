@@ -212,7 +212,7 @@ export async function scheduleSession(formData: FormData) {
   const startsAt = zonedToUtc(parsed.date, parsed.minutes, timezone).toISOString();
   const { error } = await supabase
     .from("sessions")
-    .insert({ group_id: groupId, title, starts_at: startsAt, duration_minutes: duration, created_by: userId });
+    .insert({ group_id: groupId, title, notes: notesFrom(formData), starts_at: startsAt, duration_minutes: duration, created_by: userId });
   if (error) redirect(`${back}?error=${enc(error.message)}#sessions`);
   revalidatePath(back);
   redirect(`${back}?message=${enc("Session scheduled.")}#sessions`);
@@ -265,7 +265,7 @@ export async function updateSession(formData: FormData) {
   const startsAt = zonedToUtc(parsed.date, parsed.minutes, timezone).toISOString();
   const { data, error } = await supabase
     .from("sessions")
-    .update({ title, starts_at: startsAt, duration_minutes: duration })
+    .update({ title, notes: notesFrom(formData), starts_at: startsAt, duration_minutes: duration })
     .eq("id", sessionId)
     .eq("group_id", groupId)
     .select("id");
@@ -273,6 +273,36 @@ export async function updateSession(formData: FormData) {
   if (!data?.length) redirect(`${back}?error=${enc("Only the person who scheduled it or the group owner can edit it.")}#sessions`);
   revalidatePath(back);
   redirect(`${back}?message=${enc("Session updated.")}#sessions`);
+}
+
+function notesFrom(formData: FormData): string | null {
+  return String(formData.get("notes") ?? "").trim().slice(0, 2000) || null;
+}
+
+/** Going / maybe / can't make it. Sending the answer you already gave takes it back. */
+export async function setRsvp(formData: FormData) {
+  const groupId = String(formData.get("group_id") ?? "");
+  const sessionId = String(formData.get("session_id") ?? "");
+  const answer = String(formData.get("answer") ?? "");
+  const back = `/groups/${groupId}`;
+  const { supabase, userId } = await requireUser(back);
+  if (!["yes", "maybe", "no"].includes(answer)) redirect(`${back}#sessions`);
+
+  const { data: current } = await supabase
+    .from("session_rsvps")
+    .select("answer")
+    .eq("session_id", sessionId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  const { error } =
+    current?.answer === answer
+      ? await supabase.from("session_rsvps").delete().eq("session_id", sessionId).eq("user_id", userId)
+      : await supabase
+          .from("session_rsvps")
+          .upsert({ session_id: sessionId, user_id: userId, answer, updated_at: new Date().toISOString() });
+  if (error) redirect(`${back}?error=${enc(error.message)}#sessions`);
+  revalidatePath(back);
+  redirect(`${back}#session-${sessionId}`);
 }
 
 export async function cancelSession(formData: FormData) {

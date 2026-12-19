@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { discordMessage, emailFor, isDiscordWebhook, type DueReminder } from "../reminders";
+import { attendanceLine, discordMessage, emailFor, isDiscordWebhook, type DueReminder } from "../reminders";
 
 const r: DueReminder = {
   session_id: "s1",
@@ -38,5 +38,36 @@ describe("isDiscordWebhook", () => {
     expect(isDiscordWebhook("https://discord.com/api/webhooks/123/abc-DEF_9")).toBe(true);
     expect(isDiscordWebhook("https://evil.com/api/webhooks/123/abc")).toBe(false);
     expect(isDiscordWebhook("http://discord.com/api/webhooks/123/abc")).toBe(false);
+  });
+});
+
+describe("RSVPs and notes in reminders", () => {
+  const withRsvps: DueReminder = {
+    ...r,
+    notes: "Bring your character sheet",
+    attendance: [
+      { name: "Ana", rsvp: "yes" },
+      { name: "Bo", rsvp: null },
+      { name: "Cy", rsvp: "maybe" },
+      { name: "Di", rsvp: "yes" },
+    ],
+  };
+
+  it("summarises who's coming", () => {
+    expect(attendanceLine(withRsvps.attendance!)).toBe("Going: Ana, Di · Maybe: Cy · No answer yet: Bo");
+  });
+
+  it("puts the note and attendance in the Discord message", () => {
+    const d = discordMessage(withRsvps, "").embeds[0].description;
+    expect(d).toContain("Bring your character sheet");
+    expect(d).toContain("Going: Ana, Di");
+  });
+
+  it("nudges people who haven't answered", () => {
+    const bo = emailFor(withRsvps, { name: "Bo", email: "b@x.com", timezone: "UTC", rsvp: null }, "");
+    expect(bo.text).toContain("You haven't said if you're coming yet");
+    expect(bo.text).toContain("Note: Bring your character sheet");
+    const ana = emailFor(withRsvps, { name: "Ana", email: "a@x.com", timezone: "UTC", rsvp: "yes" }, "");
+    expect(ana.text).toContain("You said you're going.");
   });
 });
