@@ -82,7 +82,7 @@ export function Heatmap({
         </table>
       </div>
 
-      <div aria-live="polite" className="sticky bottom-2 z-10 mt-2 min-h-10 text-sm">
+      <div aria-live="polite" className={`${picked ? "sticky bottom-2 z-10" : ""} mt-2 min-h-10 text-sm`}>
         {picked && cell ? (
           <div className="flex items-start justify-between gap-2 rounded-md border border-stone-200 bg-stone-100 p-2 shadow-sm">
             <p>

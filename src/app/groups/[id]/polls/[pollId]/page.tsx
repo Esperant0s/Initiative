@@ -108,13 +108,9 @@ async function PollContent({ params, searchParams }: PageProps<"/groups/[id]/pol
                 </fieldset>
               )}
               {canManage && (
-                <button
-                  formAction={scheduleFromPoll}
-                  name="option_id"
-                  value={r.id}
-                  formNoValidate
-                  className="mb-2 text-xs font-medium text-emerald-800 underline"
-                >
+                // Submits its own form below: a formAction button inside the votes form
+                // loses its name/value, so the server never learned which time was picked.
+                <button form={`schedule-${r.id}`} className="mb-2 text-xs font-medium text-emerald-800 underline">
                   Schedule this time
                 </button>
               )}
@@ -128,6 +124,15 @@ async function PollContent({ params, searchParams }: PageProps<"/groups/[id]/pol
         </ul>
         {!poll.closed && <button className={`${primaryButton} mt-4`}>Save my votes</button>}
       </form>
+
+      {canManage &&
+        rows.map((r) => (
+          <form key={r.id} id={`schedule-${r.id}`} action={scheduleFromPoll} hidden>
+            <input type="hidden" name="group_id" value={id} />
+            <input type="hidden" name="poll_id" value={pollId} />
+            <input type="hidden" name="option_id" value={r.id} />
+          </form>
+        ))}
 
       {waitingOn.length > 0 && !poll.closed && (
         <p className="mb-6 text-sm text-stone-600">Still waiting on: {waitingOn.join(", ")}</p>
