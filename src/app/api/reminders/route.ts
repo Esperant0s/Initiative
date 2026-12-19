@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { syncCalendar } from "@/lib/calendar-sync";
+import { type ClosedPoll, type PollNudge, closedMessage, nudgeEmail, nudgeMessage } from "@/lib/announce";
 import { mailer } from "@/lib/email";
 import { type DueReminder, discordMessage, emailFor, postToDiscord } from "@/lib/reminders";
 import { SERIES_DAYS_AHEAD, type Series, extendSeries } from "@/lib/series";
@@ -9,7 +10,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 /**
  * Called every few minutes by the database's scheduler (see README).
  * Sends a Discord message and emails for every session whose reminder is due,
- * adds upcoming sessions for repeating schedules,
+ * handles poll deadlines, adds upcoming sessions for repeating schedules,
  * then refreshes a few imported calendars that are more than 6 hours old.
  */
 export async function POST(request: NextRequest) {
@@ -56,6 +57,37 @@ export async function POST(request: NextRequest) {
     results.push({ session: r.session_id, delivered, problems });
   }
 
+  // Poll deadlines: a last-call nudge a day before, then close and post the result.
+  const polls = [];
+  const { data: nudges } = await supabase.rpc("claim_poll_nudges");
+  for (const n of (nudges ?? []) as PollNudge[]) {
+    let sent = 0;
+    if (n.discord_webhook_url && n.waiting_on.length > 0) {
+      try {
+        await postToDiscord(n.discord_webhook_url, nudgeMessage(n, siteUrl));
+        sent++;
+      } catch {}
+    }
+    if (send) {
+      for (const to of n.recipients) {
+        try {
+          await send(nudgeEmail(n, to, siteUrl));
+          sent++;
+        } catch {}
+      }
+    }
+    polls.push({ poll: n.poll_id, nudged: sent });
+  }
+  const { data: closed } = await supabase.rpc("close_due_polls");
+  for (const c of (closed ?? []) as ClosedPoll[]) {
+    if (c.discord_webhook_url) {
+      try {
+        await postToDiscord(c.discord_webhook_url, closedMessage(c, siteUrl));
+      } catch {}
+    }
+    polls.push({ poll: c.poll_id, closed: true });
+  }
+
   // Keep repeating sessions filled in a few weeks ahead.
   const extended = [];
   const horizon = new Date(Date.now() + SERIES_DAYS_AHEAD * 24 * 3600_000).toISOString().slice(0, 10);
@@ -78,7 +110,7 @@ export async function POST(request: NextRequest) {
     synced.push({ user: f.user_id, ok: problem === null });
   }
 
-  return NextResponse.json({ checked: new Date().toISOString(), sent: results, seriesExtended: extended, calendarsSynced: synced });
+  return NextResponse.json({ checked: new Date().toISOString(), sent: results, polls, seriesExtended: extended, calendarsSynced: synced });
 }
 
 function authorized(header: string | null): boolean {

@@ -6,7 +6,7 @@ import { CopyButton } from "@/components/copy-button";
 import { Heatmap } from "@/components/heatmap";
 import { type Rsvp, SessionItem } from "@/components/session-item";
 import { requireUser, str } from "@/lib/session";
-import { formatRangeInZone } from "@/lib/timezones";
+import { formatInZone, formatRangeInZone } from "@/lib/timezones";
 import { type MemberAvailability, SLOT_MINUTES, addDays, awayToBusy, bestWindows, buildHeatmap, hoursAgoIso, mondayOf, slotKey, toLocalInputValue, zonedToUtc } from "@/lib/tz";
 import { card, errorBox, input, label, okBox, primaryButton, secondaryButton } from "@/lib/ui";
 import {
@@ -44,11 +44,11 @@ async function GroupContent({ params, searchParams }: PageProps<"/groups/[id]">)
   const now = Date.parse(recentCutoff) + 12 * 3600_000;
   const [{ data: memberRows }, { data: polls }, { data: sessions }, { data: reminderInfo }, { data: settings }] = await Promise.all([
     supabase.from("group_members").select("user_id, role, profiles (display_name, timezone)").eq("group_id", id).order("joined_at"),
-    supabase.from("polls").select("id, title, closed, created_at").eq("group_id", id).order("created_at", { ascending: false }),
+    supabase.from("polls").select("id, title, closed, closes_at, created_at").eq("group_id", id).order("created_at", { ascending: false }),
     supabase.from("sessions").select("id, title, notes, starts_at, duration_minutes, created_by, series_id").eq("group_id", id).gte("starts_at", recentCutoff).order("starts_at").limit(10),
     supabase.rpc("group_reminder_info", { gid: id }),
     isOwner
-      ? supabase.from("group_settings").select("discord_webhook_url, remind_hours_before").eq("group_id", id).maybeSingle()
+      ? supabase.from("group_settings").select("discord_webhook_url, remind_hours_before, announce").eq("group_id", id).maybeSingle()
       : Promise.resolve({ data: null }),
   ]);
   const sessionIds = (sessions ?? []).map((s) => s.id);
@@ -265,7 +265,9 @@ async function GroupContent({ params, searchParams }: PageProps<"/groups/[id]">)
             {(polls ?? []).map((p) => (
               <li key={p.id} className="flex items-center justify-between py-2">
                 <Link href={`/groups/${id}/polls/${p.id}`} className="font-medium hover:underline">{p.title}</Link>
-                <span className={`text-xs ${p.closed ? "text-stone-400" : "text-emerald-700"}`}>{p.closed ? "Closed" : "Open"}</span>
+                <span className={`text-xs ${p.closed ? "text-stone-400" : "text-emerald-700"}`}>
+                  {p.closed ? "Closed" : p.closes_at ? `Open until ${formatInZone(new Date(p.closes_at), timezone)}` : "Open"}
+                </span>
               </li>
             ))}
           </ul>
@@ -291,6 +293,14 @@ async function GroupContent({ params, searchParams }: PageProps<"/groups/[id]">)
             <div className="max-w-40">
               <label htmlFor="duration_hours" className={label}>Length (hours)</label>
               <input id="duration_hours" name="duration_hours" type="number" min={0.5} max={24} step={0.5} defaultValue={4} className={input} />
+            </div>
+            <div className="max-w-64">
+              <label htmlFor="closes_at" className={label}>Voting closes (optional)</label>
+              <input id="closes_at" name="closes_at" type="datetime-local" className={input} />
+              <p className="mt-1 text-xs text-stone-500">
+                A day before, anyone who hasn&apos;t voted gets a nudge. At the deadline the poll closes and the result is
+                posted to Discord.
+              </p>
             </div>
             <button className={primaryButton}>Create poll</button>
           </form>
@@ -322,6 +332,12 @@ async function GroupContent({ params, searchParams }: PageProps<"/groups/[id]">)
               <label htmlFor="hours_before" className={label}>Remind how many hours before?</label>
               <input id="hours_before" name="remind_hours_before" type="number" min={1} max={168} defaultValue={settings?.remind_hours_before ?? 24} className={input} />
             </div>
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" name="announce" defaultChecked={settings?.announce ?? true} className="mt-1" />
+              <span>
+                Also post new polls, new sessions, poll deadlines and poll results to Discord
+              </span>
+            </label>
             <button className={primaryButton}>Save</button>
           </form>
           {settings?.discord_webhook_url && (
