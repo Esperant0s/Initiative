@@ -13,6 +13,7 @@ import {
   createPoll,
   deleteGroup,
   leaveGroup,
+  renameGroup,
   removeMember,
   resetInvite,
   saveReminderSettings,
@@ -301,14 +302,24 @@ async function GroupContent({ params, searchParams }: PageProps<"/groups/[id]">)
           ))}
         </ul>
         {isOwner ? (
-          <details className="text-xs">
-            <summary className="cursor-pointer text-red-700 underline">Delete this group…</summary>
-            <form action={deleteGroup} className="mt-2">
-              <input type="hidden" name="group_id" value={id} />
-              <p className="mb-2 text-stone-600">This removes the group, its polls and votes for everyone. It can&apos;t be undone.</p>
-              <button className="rounded-md bg-red-700 px-3 py-1.5 text-white hover:bg-red-800">Yes, delete {group.name}</button>
-            </form>
-          </details>
+          <>
+            <details className="mb-2 text-xs">
+              <summary className="cursor-pointer text-stone-500 underline">Rename this group…</summary>
+              <form action={renameGroup} className="mt-2 flex gap-2">
+                <input type="hidden" name="group_id" value={id} />
+                <input name="name" required maxLength={80} defaultValue={group.name} className={`${input} text-sm`} aria-label="New group name" />
+                <button className={`${secondaryButton} shrink-0`}>Save</button>
+              </form>
+            </details>
+            <details className="text-xs">
+              <summary className="cursor-pointer text-red-700 underline">Delete this group…</summary>
+              <form action={deleteGroup} className="mt-2">
+                <input type="hidden" name="group_id" value={id} />
+                <p className="mb-2 text-stone-600">This removes the group, its polls and votes for everyone. It can&apos;t be undone.</p>
+                <button className="rounded-md bg-red-700 px-3 py-1.5 text-white hover:bg-red-800">Yes, delete {group.name}</button>
+              </form>
+            </details>
+          </>
         ) : (
           <form action={leaveGroup}>
             <input type="hidden" name="group_id" value={id} />
