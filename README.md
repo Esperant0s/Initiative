@@ -81,7 +81,8 @@ use Supabase's instead. Both are free.
      allows a few hundred emails a day, far more than a weekly game needs. Any other SMTP
      service (Brevo, Resend, and so on) works too. Leave `SMTP_HOST` empty to skip email.
 2. **Run** `supabase/migrations/0003_sessions_reminders.sql` and then
-   `0004_calendars.sql` in the SQL Editor.
+   `0004_calendars.sql` in the SQL Editor, followed by every later file in that folder
+   (`0005_…`, `0006_…`, …) in number order.
 3. **Turn on the scheduler.** In Supabase go to *Database > Extensions* and enable
    `pg_cron` and `pg_net`. Then run this in the SQL Editor, with your site's address and
    your `CRON_SECRET` filled in:
