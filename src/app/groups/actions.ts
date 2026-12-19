@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { isDiscordWebhook, postToDiscord } from "@/lib/reminders";
+import { type Series, extendSeries, formatDate, repeatLabel } from "@/lib/series";
 import { parseLocalDateTime, zonedToUtc } from "@/lib/tz";
 
 const enc = encodeURIComponent;
@@ -209,6 +210,34 @@ export async function scheduleSession(formData: FormData) {
   const duration = Math.round(Math.min(Math.max(hours, 0.25), 24) * 60);
   if (!title || !parsed) redirect(`${back}?error=${enc("Give the session a title and a start time.")}#sessions`);
 
+  const repeatWeeks = Math.trunc(Number(formData.get("repeat_weeks") ?? 0));
+  if (repeatWeeks >= 1 && repeatWeeks <= 4) {
+    const untilRaw = String(formData.get("until_date") ?? "");
+    const until = /^\d{4}-\d{2}-\d{2}$/.test(untilRaw) ? untilRaw : null;
+    if (until && until < formatDate(parsed.date)) redirect(`${back}?error=${enc("The repeat-until date is before the first session.")}#sessions`);
+    const { data: series, error } = await supabase
+      .from("session_series")
+      .insert({
+        group_id: groupId,
+        title,
+        notes: notesFrom(formData),
+        timezone,
+        first_date: formatDate(parsed.date),
+        start_minutes: parsed.minutes,
+        duration_minutes: duration,
+        interval_weeks: repeatWeeks,
+        until_date: until,
+        created_by: userId,
+      })
+      .select()
+      .single();
+    if (error) redirect(`${back}?error=${enc(error.message)}#sessions`);
+    const problem = await extendSeries(supabase, series as Series);
+    if (problem) redirect(`${back}?error=${enc(problem)}#sessions`);
+    revalidatePath(back);
+    redirect(`${back}?message=${enc(`${repeatLabel(repeatWeeks)}: the next few sessions are on the list. More get added as time goes on.`)}#sessions`);
+  }
+
   const startsAt = zonedToUtc(parsed.date, parsed.minutes, timezone).toISOString();
   const { error } = await supabase
     .from("sessions")
@@ -303,6 +332,28 @@ export async function setRsvp(formData: FormData) {
   if (error) redirect(`${back}?error=${enc(error.message)}#sessions`);
   revalidatePath(back);
   redirect(`${back}#session-${sessionId}`);
+}
+
+/** Ends a repeating schedule: its sessions from now on are removed, past ones stay. */
+export async function stopSeries(formData: FormData) {
+  const groupId = String(formData.get("group_id") ?? "");
+  const seriesId = String(formData.get("series_id") ?? "");
+  const back = `/groups/${groupId}`;
+  const { supabase } = await requireUser(back);
+
+  // Remove what's still to come, then the series itself (past sessions keep their history).
+  // Both are limited to its creator or the group owner by the database.
+  const { error: sessionsError } = await supabase
+    .from("sessions")
+    .delete()
+    .eq("series_id", seriesId)
+    .gt("starts_at", new Date().toISOString());
+  if (sessionsError) redirect(`${back}?error=${enc(sessionsError.message)}#sessions`);
+  const { data: gone, error } = await supabase.from("session_series").delete().eq("id", seriesId).eq("group_id", groupId).select("id");
+  if (error) redirect(`${back}?error=${enc(error.message)}#sessions`);
+  if (!gone?.length) redirect(`${back}?error=${enc("Only the person who set it up or the group owner can stop it.")}#sessions`);
+  revalidatePath(back);
+  redirect(`${back}?message=${enc("It no longer repeats. Upcoming sessions from it were removed.")}#sessions`);
 }
 
 export async function cancelSession(formData: FormData) {

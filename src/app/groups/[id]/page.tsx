@@ -45,7 +45,7 @@ async function GroupContent({ params, searchParams }: PageProps<"/groups/[id]">)
   const [{ data: memberRows }, { data: polls }, { data: sessions }, { data: reminderInfo }, { data: settings }] = await Promise.all([
     supabase.from("group_members").select("user_id, role, profiles (display_name, timezone)").eq("group_id", id).order("joined_at"),
     supabase.from("polls").select("id, title, closed, created_at").eq("group_id", id).order("created_at", { ascending: false }),
-    supabase.from("sessions").select("id, title, notes, starts_at, duration_minutes, created_by").eq("group_id", id).gte("starts_at", recentCutoff).order("starts_at").limit(10),
+    supabase.from("sessions").select("id, title, notes, starts_at, duration_minutes, created_by, series_id").eq("group_id", id).gte("starts_at", recentCutoff).order("starts_at").limit(10),
     supabase.rpc("group_reminder_info", { gid: id }),
     isOwner
       ? supabase.from("group_settings").select("discord_webhook_url, remind_hours_before").eq("group_id", id).maybeSingle()
@@ -55,6 +55,8 @@ async function GroupContent({ params, searchParams }: PageProps<"/groups/[id]">)
   const { data: rsvps } = sessionIds.length
     ? await supabase.from("session_rsvps").select("session_id, user_id, answer").in("session_id", sessionIds)
     : { data: [] as { session_id: string; user_id: string; answer: string }[] };
+  const { data: seriesRows } = await supabase.from("session_series").select("id, interval_weeks, created_by").eq("group_id", id);
+  const seriesById = new Map((seriesRows ?? []).map((r) => [r.id, r]));
   const info = (reminderInfo as { discord_enabled: boolean; remind_hours_before: number }[] | null)?.[0];
   const members = (memberRows ?? []) as unknown as Member[];
   const memberIds = members.map((m) => m.user_id);
@@ -178,6 +180,8 @@ async function GroupContent({ params, searchParams }: PageProps<"/groups/[id]">)
                 groupId={id}
                 timezone={timezone}
                 canManage={isOwner || s.created_by === userId}
+                series={s.series_id ? seriesById.get(s.series_id) : undefined}
+                canStopSeries={isOwner || seriesById.get(s.series_id ?? "")?.created_by === userId}
                 members={members.map((m) => ({ id: m.user_id, name: m.profiles?.display_name ?? "?" }))}
                 answers={new Map((rsvps ?? []).filter((r) => r.session_id === s.id).map((r) => [r.user_id, r.answer as Rsvp]))}
                 userId={userId}
@@ -201,6 +205,25 @@ async function GroupContent({ params, searchParams }: PageProps<"/groups/[id]">)
             <div className="w-24">
               <label htmlFor="s_hours" className={label}>Hours</label>
               <input id="s_hours" name="duration_hours" type="number" min={0.5} max={24} step={0.5} defaultValue={4} className={input} />
+            </div>
+            <div className="grid gap-4 sm:col-span-3 sm:grid-cols-2">
+              <div>
+                <label htmlFor="s_repeat" className={label}>Repeat</label>
+                <select id="s_repeat" name="repeat_weeks" defaultValue="0" className={input}>
+                  <option value="0">Doesn&apos;t repeat</option>
+                  <option value="1">Every week</option>
+                  <option value="2">Every 2 weeks</option>
+                  <option value="3">Every 3 weeks</option>
+                  <option value="4">Every 4 weeks</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="s_until" className={label}>Repeat until (optional)</label>
+                <input id="s_until" name="until_date" type="date" className={input} />
+              </div>
+              <p className="text-xs text-stone-500 sm:col-span-2">
+                Repeating sessions show up about 8 weeks ahead. Cancel one to skip that week.
+              </p>
             </div>
             <div className="sm:col-span-3">
               <label htmlFor="s_notes" className={label}>Note (optional)</label>

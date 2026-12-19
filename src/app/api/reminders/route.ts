@@ -3,11 +3,13 @@ import { NextResponse, type NextRequest } from "next/server";
 import { syncCalendar } from "@/lib/calendar-sync";
 import { mailer } from "@/lib/email";
 import { type DueReminder, discordMessage, emailFor, postToDiscord } from "@/lib/reminders";
+import { SERIES_DAYS_AHEAD, type Series, extendSeries } from "@/lib/series";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
  * Called every few minutes by the database's scheduler (see README).
  * Sends a Discord message and emails for every session whose reminder is due,
+ * adds upcoming sessions for repeating schedules,
  * then refreshes a few imported calendars that are more than 6 hours old.
  */
 export async function POST(request: NextRequest) {
@@ -54,6 +56,21 @@ export async function POST(request: NextRequest) {
     results.push({ session: r.session_id, delivered, problems });
   }
 
+  // Keep repeating sessions filled in a few weeks ahead.
+  const extended = [];
+  const horizon = new Date(Date.now() + SERIES_DAYS_AHEAD * 24 * 3600_000).toISOString().slice(0, 10);
+  const { data: series } = await supabase
+    .from("session_series")
+    .select("*")
+    .or(`generated_until.is.null,generated_until.lt.${horizon}`)
+    .or(`until_date.is.null,until_date.gte.${new Date().toISOString().slice(0, 10)}`)
+    .limit(50);
+  for (const s of (series ?? []) as Series[]) {
+    if (s.until_date && s.generated_until && s.generated_until >= s.until_date) continue;
+    const problem = await extendSeries(supabase, s);
+    extended.push({ series: s.id, ok: problem === null });
+  }
+
   const synced = [];
   const { data: feeds } = await supabase.rpc("calendar_feeds_due", { max_feeds: 3 });
   for (const f of (feeds ?? []) as { user_id: string; url: string; timezone: string }[]) {
@@ -61,7 +78,7 @@ export async function POST(request: NextRequest) {
     synced.push({ user: f.user_id, ok: problem === null });
   }
 
-  return NextResponse.json({ checked: new Date().toISOString(), sent: results, calendarsSynced: synced });
+  return NextResponse.json({ checked: new Date().toISOString(), sent: results, seriesExtended: extended, calendarsSynced: synced });
 }
 
 function authorized(header: string | null): boolean {
