@@ -35,10 +35,10 @@ export function sessionsToIcs(sessions: FeedSession[], siteUrl: string, now = ne
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//Party Scheduler//EN",
+    "PRODID:-//Initiative//EN",
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
-    "X-WR-CALNAME:Party Scheduler sessions",
+    "X-WR-CALNAME:Initiative sessions",
     "REFRESH-INTERVAL;VALUE=DURATION:PT1H",
     "X-PUBLISHED-TTL:PT1H",
   ];
