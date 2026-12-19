@@ -1,6 +1,7 @@
 export type FeedSession = {
   id: string;
   title: string;
+  notes?: string | null;
   starts_at: string;
   duration_minutes: number;
   group_id: string;
@@ -52,6 +53,7 @@ export function sessionsToIcs(sessions: FeedSession[], siteUrl: string, now = ne
       `DTSTART:${stamp(start)}`,
       `DTEND:${stamp(end)}`,
       `SUMMARY:${text(`${s.title} (${s.group_name})`)}`,
+      ...(s.notes ? [`DESCRIPTION:${text(s.notes)}`] : []),
       ...(siteUrl ? [`URL:${siteUrl}/groups/${s.group_id}`] : []),
       "END:VEVENT",
     );

@@ -4,12 +4,12 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { CopyButton } from "@/components/copy-button";
 import { Heatmap } from "@/components/heatmap";
+import { type Rsvp, SessionItem } from "@/components/session-item";
 import { requireUser, str } from "@/lib/session";
 import { formatRangeInZone } from "@/lib/timezones";
-import { type MemberAvailability, SLOT_MINUTES, addDays, bestWindows, buildHeatmap, hoursAgoIso, mondayOf, slotKey, toLocalInputValue, zonedToUtc } from "@/lib/tz";
+import { type MemberAvailability, SLOT_MINUTES, addDays, bestWindows, buildHeatmap, hoursAgoIso, mondayOf, slotKey, zonedToUtc } from "@/lib/tz";
 import { card, errorBox, input, label, okBox, primaryButton, secondaryButton } from "@/lib/ui";
 import {
-  cancelSession,
   createPoll,
   deleteGroup,
   leaveGroup,
@@ -19,7 +19,6 @@ import {
   saveReminderSettings,
   scheduleSession,
   testDiscord,
-  updateSession,
 } from "../actions";
 
 export default function GroupPage(props: PageProps<"/groups/[id]">) {
@@ -42,15 +41,20 @@ async function GroupContent({ params, searchParams }: PageProps<"/groups/[id]">)
 
   const isOwner = group.owner_id === userId;
   const recentCutoff = hoursAgoIso(12);
+  const now = Date.parse(recentCutoff) + 12 * 3600_000;
   const [{ data: memberRows }, { data: polls }, { data: sessions }, { data: reminderInfo }, { data: settings }] = await Promise.all([
     supabase.from("group_members").select("user_id, role, profiles (display_name, timezone)").eq("group_id", id).order("joined_at"),
     supabase.from("polls").select("id, title, closed, created_at").eq("group_id", id).order("created_at", { ascending: false }),
-    supabase.from("sessions").select("id, title, starts_at, duration_minutes, created_by").eq("group_id", id).gte("starts_at", recentCutoff).order("starts_at").limit(10),
+    supabase.from("sessions").select("id, title, notes, starts_at, duration_minutes, created_by").eq("group_id", id).gte("starts_at", recentCutoff).order("starts_at").limit(10),
     supabase.rpc("group_reminder_info", { gid: id }),
     isOwner
       ? supabase.from("group_settings").select("discord_webhook_url, remind_hours_before").eq("group_id", id).maybeSingle()
       : Promise.resolve({ data: null }),
   ]);
+  const sessionIds = (sessions ?? []).map((s) => s.id);
+  const { data: rsvps } = sessionIds.length
+    ? await supabase.from("session_rsvps").select("session_id, user_id, answer").in("session_id", sessionIds)
+    : { data: [] as { session_id: string; user_id: string; answer: string }[] };
   const info = (reminderInfo as { discord_enabled: boolean; remind_hours_before: number }[] | null)?.[0];
   const members = (memberRows ?? []) as unknown as Member[];
   const memberIds = members.map((m) => m.user_id);
@@ -168,60 +172,17 @@ async function GroupContent({ params, searchParams }: PageProps<"/groups/[id]">)
         ) : (
           <ul className="mb-4 divide-y divide-stone-100">
             {(sessions ?? []).map((s) => (
-              <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
-                <span>
-                  <span className="font-medium">{s.title}</span>
-                  <span className="ml-2 text-stone-600">{formatRangeInZone(new Date(s.starts_at), s.duration_minutes, timezone)}</span>
-                </span>
-                {(isOwner || s.created_by === userId) && (
-                  <div className="flex items-start gap-3 has-[details[open]]:basis-full">
-                    <details className="flex-1">
-                      <summary className="cursor-pointer list-none text-xs text-stone-600 underline">Edit</summary>
-                      <form action={updateSession} className="mt-3 grid w-full gap-3 sm:grid-cols-[1fr_auto_auto] sm:items-end">
-                        <input type="hidden" name="group_id" value={id} />
-                        <input type="hidden" name="session_id" value={s.id} />
-                        <div>
-                          <label htmlFor={`e_title_${s.id}`} className={label}>Title</label>
-                          <input id={`e_title_${s.id}`} name="title" required maxLength={120} defaultValue={s.title} className={input} />
-                        </div>
-                        <div>
-                          <label htmlFor={`e_start_${s.id}`} className={label}>Starts (your time)</label>
-                          <input
-                            id={`e_start_${s.id}`}
-                            name="starts_at"
-                            type="datetime-local"
-                            required
-                            defaultValue={toLocalInputValue(new Date(s.starts_at), timezone)}
-                            className={input}
-                          />
-                        </div>
-                        <div className="w-24">
-                          <label htmlFor={`e_hours_${s.id}`} className={label}>Hours</label>
-                          <input
-                            id={`e_hours_${s.id}`}
-                            name="duration_hours"
-                            type="number"
-                            min={0.5}
-                            max={24}
-                            step={0.5}
-                            defaultValue={s.duration_minutes / 60}
-                            className={input}
-                          />
-                        </div>
-                        <div className="sm:col-span-3">
-                          <button className={secondaryButton}>Save changes</button>
-                          <p className="mt-1 text-xs text-stone-500">Changing the time sends a fresh reminder before the new time.</p>
-                        </div>
-                      </form>
-                    </details>
-                    <form action={cancelSession} className="self-start">
-                      <input type="hidden" name="group_id" value={id} />
-                      <input type="hidden" name="session_id" value={s.id} />
-                      <button className="text-xs text-red-700 underline">Cancel</button>
-                    </form>
-                  </div>
-                )}
-              </li>
+              <SessionItem
+                key={s.id}
+                session={s}
+                groupId={id}
+                timezone={timezone}
+                canManage={isOwner || s.created_by === userId}
+                members={members.map((m) => ({ id: m.user_id, name: m.profiles?.display_name ?? "?" }))}
+                answers={new Map((rsvps ?? []).filter((r) => r.session_id === s.id).map((r) => [r.user_id, r.answer as Rsvp]))}
+                userId={userId}
+                past={Date.parse(s.starts_at) < now}
+              />
             ))}
           </ul>
         )}
@@ -240,6 +201,10 @@ async function GroupContent({ params, searchParams }: PageProps<"/groups/[id]">)
             <div className="w-24">
               <label htmlFor="s_hours" className={label}>Hours</label>
               <input id="s_hours" name="duration_hours" type="number" min={0.5} max={24} step={0.5} defaultValue={4} className={input} />
+            </div>
+            <div className="sm:col-span-3">
+              <label htmlFor="s_notes" className={label}>Note (optional)</label>
+              <textarea id="s_notes" name="notes" rows={2} maxLength={2000} placeholder="Bring your character sheet" className={input} />
             </div>
             <button className={`${primaryButton} sm:col-span-3 sm:justify-self-start`}>Schedule</button>
           </form>
