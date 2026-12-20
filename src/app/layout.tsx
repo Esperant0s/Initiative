@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import Link from "next/link";
 import { LogoMark } from "@/components/logo";
@@ -26,6 +26,13 @@ export const metadata: Metadata = {
   applicationName: "Initiative",
   openGraph: { title: "Initiative", description, siteName: "Initiative", type: "website" },
   twitter: { card: "summary_large_image", title: "Initiative", description },
+  // Opened from an iPhone home screen, it runs full screen like an app.
+  appleWebApp: { capable: true, title: "Initiative", statusBarStyle: "black" },
+};
+
+export const viewport: Viewport = {
+  // The phone's status bar and app switcher use the logo's dark colour.
+  themeColor: "#1c1917",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

@@ -152,11 +152,28 @@ export function SessionItem({
               <label htmlFor={`e_notes_${s.id}`} className={label}>Note (optional)</label>
               <textarea id={`e_notes_${s.id}`} name="notes" rows={2} maxLength={2000} defaultValue={s.notes ?? ""} className={input} />
             </div>
+            {series && canStopSeries && (
+              <fieldset className="sm:col-span-3">
+                <legend className={label}>Change</legend>
+                <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
+                  <label className="flex items-center gap-2">
+                    <input type="radio" name="scope" value="one" defaultChecked /> Just this session
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <input type="radio" name="scope" value="series" /> This and every later one in the series
+                  </label>
+                </div>
+                <p className="mt-1 text-xs text-stone-500">
+                  For the whole series, a new time or day moves every later session the same way, and sessions
+                  added later will match. Skipped weeks stay skipped.
+                </p>
+              </fieldset>
+            )}
             <div className="sm:col-span-3">
               <button className={secondaryButton}>Save changes</button>
               <p className="mt-1 text-xs text-stone-500">
                 Changing the time sends a fresh reminder and clears everyone&apos;s answers so they can say again.
-                {series && " This changes only this one, not the rest of the series."}
+                {series && !canStopSeries && " This changes only this one, not the rest of the series."}
               </p>
             </div>
           </form>

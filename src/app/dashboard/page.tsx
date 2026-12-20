@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { Suspense } from "react";
 import { CopyButton } from "@/components/copy-button";
 import { GroupList } from "@/components/group-list";
+import { InstallApp } from "@/components/install-app";
 import { TimezoneField } from "@/components/timezone-field";
 import { requireUser, str } from "@/lib/session";
 import { allTimezones, formatInZone } from "@/lib/timezones";
@@ -84,6 +85,8 @@ async function DashboardContent({ searchParams }: Pick<PageProps<"/dashboard">, 
           <button className={`${primaryButton} shrink-0`}>Create</button>
         </form>
       </section>
+
+      <InstallApp />
 
       <section className={`${card} mb-6`}>
         <h2 className="mb-1 text-lg font-medium">Your weekly availability</h2>

@@ -6,7 +6,7 @@ import { BRAND, logoUrl } from "@/lib/brand";
 import { requireUser } from "@/lib/session";
 import { announce, newPollMessage, newSessionMessage, siteUrl } from "@/lib/announce";
 import { isDiscordWebhook, postToDiscord } from "@/lib/reminders";
-import { type Series, extendSeries, formatDate, repeatLabel } from "@/lib/series";
+import { type Series, extendSeries, formatDate, planSeriesEdit, repeatLabel } from "@/lib/series";
 import { parseLocalDateTime, zonedToUtc } from "@/lib/tz";
 
 const enc = encodeURIComponent;
@@ -320,6 +320,9 @@ export async function updateSession(formData: FormData) {
   if (!title || !parsed) redirect(`${back}?error=${enc("Give the session a title and a start time.")}#sessions`);
 
   const startsAt = zonedToUtc(parsed.date, parsed.minutes, timezone).toISOString();
+  if (formData.get("scope") === "series") {
+    await updateSeriesFrom(supabase, { groupId, sessionId, title, notes: notesFrom(formData), duration, newStart: new Date(startsAt) });
+  }
   const { data, error } = await supabase
     .from("sessions")
     .update({ title, notes: notesFrom(formData), starts_at: startsAt, duration_minutes: duration })
@@ -330,6 +333,62 @@ export async function updateSession(formData: FormData) {
   if (!data?.length) redirect(`${back}?error=${enc("Only the person who scheduled it or the group owner can edit it.")}#sessions`);
   revalidatePath(back);
   redirect(`${back}?message=${enc("Session updated.")}#sessions`);
+}
+
+/**
+ * "This and every later one": changes the series itself (so sessions it makes
+ * later match) and each of its sessions from this one on. Always redirects.
+ */
+async function updateSeriesFrom(
+  supabase: Awaited<ReturnType<typeof requireUser>>["supabase"],
+  edit: { groupId: string; sessionId: string; title: string; notes: string | null; duration: number; newStart: Date },
+): Promise<never> {
+  const back = `/groups/${edit.groupId}`;
+  const fail = (msg: string): never => redirect(`${back}?error=${enc(msg)}#sessions`);
+
+  const { data: current } = await supabase
+    .from("sessions")
+    .select("series_id, series_date, starts_at")
+    .eq("id", edit.sessionId)
+    .eq("group_id", edit.groupId)
+    .maybeSingle();
+  if (!current?.series_id || !current.series_date) return fail("That session isn't part of a repeating series any more.");
+  const { data: series } = await supabase.from("session_series").select("*").eq("id", current.series_id).maybeSingle();
+  if (!series) return fail("That repeating series no longer exists.");
+  if (edit.newStart.getTime() <= Date.now()) return fail("Pick a start time that's still to come.");
+
+  const { data: later, error: listError } = await supabase
+    .from("sessions")
+    .select("id, series_date")
+    .eq("series_id", series.id)
+    .gte("starts_at", current.starts_at)
+    .order("starts_at");
+  if (listError) return fail(listError.message);
+
+  const plan = planSeriesEdit(series as Series, { series_date: current.series_date }, edit.newStart, (later ?? []).filter((x) => x.series_date));
+  if ("error" in plan) return fail(plan.error);
+
+  // The series first: the database only lets its creator or the group owner change it.
+  const { data: changed, error: seriesError } = await supabase
+    .from("session_series")
+    .update({ title: edit.title, notes: edit.notes, duration_minutes: edit.duration, start_minutes: plan.startMinutes, ...plan.dates })
+    .eq("id", series.id)
+    .select("id");
+  if (seriesError) return fail(seriesError.message);
+  if (!changed?.length) return fail("Only the person who set up the series or the group owner can change all of it.");
+
+  // Moving later sessions first (or earliest first when moving back) keeps dates from overlapping mid-way.
+  const ordered = plan.shiftDays > 0 ? [...plan.sessions].reverse() : plan.sessions;
+  for (const x of ordered) {
+    const { error } = await supabase
+      .from("sessions")
+      .update({ title: edit.title, notes: edit.notes, duration_minutes: edit.duration, starts_at: x.starts_at, series_date: x.series_date })
+      .eq("id", x.id);
+    if (error) return fail(error.message);
+  }
+  revalidatePath(back);
+  const n = plan.sessions.length;
+  redirect(`${back}?message=${enc(`Series updated: ${n} upcoming session${n === 1 ? "" : "s"} changed, and new ones will match.`)}#session-${edit.sessionId}`);
 }
 
 function notesFrom(formData: FormData): string | null {

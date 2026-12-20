@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { type CivilDate, addDays, zonedToUtc } from "./tz";
+import { type CivilDate, addDays, localParts, zonedToUtc } from "./tz";
 
 /** How far ahead a series has real sessions (so people can RSVP to them). */
 export const SERIES_DAYS_AHEAD = 8 * 7;
@@ -86,4 +86,60 @@ export async function extendSeries(supabase: SupabaseClient, s: Series, now = ne
     .update({ generated_until: dates[dates.length - 1] })
     .eq("id", s.id);
   return error?.message ?? null;
+}
+
+/** Whole days from one YYYY-MM-DD date to another. */
+export function daysBetween(from: string, to: string): number {
+  const a = parseDate(from);
+  const b = parseDate(to);
+  return Math.round((Date.UTC(b.year, b.month - 1, b.day) - Date.UTC(a.year, a.month - 1, a.day)) / 86400_000);
+}
+
+export function shiftDate(date: string, days: number): string {
+  return formatDate(addDays(parseDate(date), days));
+}
+
+export type SeriesEdit =
+  | { error: string }
+  | {
+      startMinutes: number;
+      shiftDays: number;
+      /** New dates for the series itself. */
+      dates: Pick<Series, "first_date" | "until_date" | "generated_until">;
+      /** New date and start for each session being changed. */
+      sessions: { id: string; series_date: string; starts_at: string }[];
+    };
+
+/**
+ * Works out a "this and every later session" edit. `newStart` is the new start
+ * of the session being edited; every later one moves the same way, keeping the
+ * series' wall-clock time in its own zone. Moving it to another weekday is fine
+ * (up to 6 days either way), which keeps the dates clear of the old ones.
+ */
+export function planSeriesEdit(
+  s: Pick<Series, "first_date" | "until_date" | "generated_until" | "timezone">,
+  edited: { series_date: string },
+  newStart: Date,
+  sessions: { id: string; series_date: string }[],
+): SeriesEdit {
+  const p = localParts(newStart, s.timezone);
+  const newDate = formatDate({ year: p.year, month: p.month, day: p.day });
+  const shiftDays = daysBetween(edited.series_date, newDate);
+  if (Math.abs(shiftDays) > 6) {
+    return { error: "A whole series can move by up to 6 days at a time. To move it further, stop it and start a new one." };
+  }
+  const startMinutes = p.hour * 60 + p.minute;
+  return {
+    startMinutes,
+    shiftDays,
+    dates: {
+      first_date: shiftDate(s.first_date, shiftDays),
+      until_date: s.until_date ? shiftDate(s.until_date, shiftDays) : null,
+      generated_until: s.generated_until ? shiftDate(s.generated_until, shiftDays) : null,
+    },
+    sessions: sessions.map((x) => {
+      const date = shiftDate(x.series_date, shiftDays);
+      return { id: x.id, series_date: date, starts_at: zonedToUtc(parseDate(date), startMinutes, s.timezone).toISOString() };
+    }),
+  };
 }
