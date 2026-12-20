@@ -105,9 +105,13 @@ export function slotAt(date: Date, timeZone: string): { weekday: number; slot: n
   return { weekday: p.weekday, slot: p.hour * 2 + (p.minute >= 30 ? 1 : 0) };
 }
 
-export function slotLabel(slot: number): string {
+/** "19:00" / "19:30", or with hour12 "7 pm" / "7:30 pm". */
+export function slotLabel(slot: number, hour12 = false): string {
   const h = Math.floor(slot / 2);
-  return `${String(h).padStart(2, "0")}:${slot % 2 ? "30" : "00"}`;
+  const half = slot % 2 === 1;
+  if (!hour12) return `${String(h).padStart(2, "0")}:${half ? "30" : "00"}`;
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}${half ? ":30" : ""} ${h < 12 ? "am" : "pm"}`;
 }
 
 export type MemberAvailability = {

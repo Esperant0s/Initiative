@@ -28,7 +28,7 @@ async function PollContent({ params, searchParams }: PageProps<"/groups/[id]/pol
   const { id, pollId } = await params;
   const sp = await searchParams;
   const back = `/groups/${id}/polls/${pollId}`;
-  const { supabase, userId, timezone } = await requireUser(back);
+  const { supabase, userId, timezone, hour12 } = await requireUser(back);
 
   const { data: poll } = await supabase
     .from("polls")
@@ -70,7 +70,7 @@ async function PollContent({ params, searchParams }: PageProps<"/groups/[id]/pol
       <p className="mb-6 text-sm text-stone-600">
         {poll.closed ? "This poll is closed." : "Pick an answer for every time, then save."}{" "}
         {!poll.closed && poll.closes_at && (
-          <strong className="font-medium text-amber-800">Voting closes {formatInZone(new Date(poll.closes_at), timezone)}. </strong>
+          <strong className="font-medium text-amber-800">Voting closes {formatInZone(new Date(poll.closes_at), timezone, hour12)}. </strong>
         )}
         Times are in your time zone (
         {timezone.replaceAll("_", " ")}).
@@ -87,7 +87,7 @@ async function PollContent({ params, searchParams }: PageProps<"/groups/[id]/pol
             <li key={r.id} className={`py-4 ${topScore > 0 && r.score === topScore ? "-mx-3 rounded-md bg-emerald-50 px-3" : ""}`}>
               <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
                 <span className="font-medium">
-                  {formatRangeInZone(new Date(r.starts_at), r.duration_minutes, timezone)}
+                  {formatRangeInZone(new Date(r.starts_at), r.duration_minutes, timezone, hour12)}
                   {topScore > 0 && r.score === topScore && <span className="ml-2 text-xs text-emerald-700">Leading</span>}
                 </span>
                 <span className="text-xs text-stone-500">

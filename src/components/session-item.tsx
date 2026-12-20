@@ -26,6 +26,7 @@ export function SessionItem({
   session: s,
   groupId,
   timezone,
+  hour12 = false,
   canManage,
   members,
   answers,
@@ -37,6 +38,7 @@ export function SessionItem({
   session: SessionRow;
   groupId: string;
   timezone: string;
+  hour12?: boolean;
   canManage: boolean;
   members: { id: string; name: string }[];
   answers: Map<string, Rsvp>;
@@ -61,7 +63,7 @@ export function SessionItem({
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <span>
           <span className="font-medium">{s.title}</span>
-          <span className="ml-2 text-stone-600">{formatRangeInZone(new Date(s.starts_at), s.duration_minutes, timezone)}</span>
+          <span className="ml-2 text-stone-600">{formatRangeInZone(new Date(s.starts_at), s.duration_minutes, timezone, hour12)}</span>
           {series && <span className="ml-2 rounded bg-stone-100 px-1.5 py-0.5 text-xs text-stone-600">🔁 {repeatLabel(series.interval_weeks)}</span>}
         </span>
         <span className="flex gap-3">

@@ -1,4 +1,6 @@
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { CLOCK_COOKIE, parseClockChoice, resolveHour12 } from "@/lib/clock";
 import { createClient } from "@/lib/supabase/server";
 
 /**
@@ -17,12 +19,19 @@ export async function requireUser(next: string) {
     .eq("id", userId)
     .single();
 
+  const clockChoice = parseClockChoice((await cookies()).get(CLOCK_COOKIE)?.value);
+  const hour12 = resolveHour12(clockChoice, (await headers()).get("accept-language"));
+
   return {
     supabase,
     userId,
     displayName: profile?.display_name ?? "there",
     timezone: profile?.timezone ?? "UTC",
     emailReminders: profile?.email_reminders ?? true,
+    /** "auto", "12" or "24", as picked on the dashboard. */
+    clockChoice,
+    /** Show times on a 12-hour clock (from clockChoice, or the browser's language when "auto"). */
+    hour12,
   };
 }
 

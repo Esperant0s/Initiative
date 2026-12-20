@@ -7,7 +7,7 @@ import { SLOTS_PER_DAY, WEEKDAYS, slotKey, slotLabel } from "@/lib/tz";
  * Click or drag across the grid to mark when you're usually free.
  * Dragging from an empty cell paints, dragging from a filled cell erases.
  */
-export function AvailabilityEditor({ initial }: { initial: string[] }) {
+export function AvailabilityEditor({ initial, hour12 = false }: { initial: string[]; hour12?: boolean }) {
   const [selected, setSelected] = useState(() => new Set(initial));
   const paint = useRef<boolean | null>(null);
 
@@ -43,10 +43,10 @@ export function AvailabilityEditor({ initial }: { initial: string[] }) {
 
       <div className="mb-3 flex flex-wrap gap-2 text-sm">
         <button type="button" className="rounded border border-stone-300 px-2 py-1 hover:bg-stone-100" onClick={() => setRange(36, 46, [0, 1, 2, 3, 4])}>
-          + Weekday evenings (18–23)
+          + Weekday evenings ({hour12 ? "6–11 pm" : "18–23"})
         </button>
         <button type="button" className="rounded border border-stone-300 px-2 py-1 hover:bg-stone-100" onClick={() => setRange(24, 46, [5, 6])}>
-          + Weekend afternoons &amp; evenings (12–23)
+          + Weekend afternoons &amp; evenings ({hour12 ? "12–11 pm" : "12–23"})
         </button>
         <button type="button" className="rounded border border-stone-300 px-2 py-1 hover:bg-stone-100" onClick={() => setSelected(new Set())}>
           Clear all
@@ -67,7 +67,7 @@ export function AvailabilityEditor({ initial }: { initial: string[] }) {
             {Array.from({ length: SLOTS_PER_DAY }, (_, slot) => (
               <tr key={slot}>
                 <td className="pr-2 text-right align-top leading-none text-stone-400">
-                  {slot % 2 === 0 ? slotLabel(slot) : ""}
+                  {slot % 2 === 0 ? slotLabel(slot, hour12) : ""}
                 </td>
                 {WEEKDAYS.map((_, day) => {
                   const key = slotKey(day, slot);
@@ -77,7 +77,7 @@ export function AvailabilityEditor({ initial }: { initial: string[] }) {
                       key={day}
                       role="checkbox"
                       aria-checked={on}
-                      aria-label={`${WEEKDAYS[day]} ${slotLabel(slot)}`}
+                      aria-label={`${WEEKDAYS[day]} ${slotLabel(slot, hour12)}`}
                       tabIndex={0}
                       onPointerDown={(e) => {
                         e.preventDefault();
