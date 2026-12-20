@@ -1,3 +1,4 @@
+import { BRAND, logoUrl } from "./brand";
 import { formatRangeInZone } from "./timezones";
 
 export type Rsvp = "yes" | "maybe" | "no";
@@ -38,7 +39,8 @@ export function discordMessage(r: DueReminder, siteUrl: string) {
   const unix = Math.floor(new Date(r.starts_at).getTime() / 1000);
   const hours = r.duration_minutes / 60;
   return {
-    username: "Initiative",
+    username: BRAND.name,
+    avatar_url: logoUrl(siteUrl),
     allowed_mentions: { parse: [] as string[] },
     embeds: [
       {

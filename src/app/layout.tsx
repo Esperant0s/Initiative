@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import Link from "next/link";
+import { LogoMark } from "@/components/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { themeScript } from "@/lib/theme";
 import "./globals.css";
@@ -38,6 +40,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
       <body className="min-h-full flex flex-col bg-stone-50 text-stone-900">
+        <header className="mx-auto w-full max-w-5xl px-6 pt-5">
+          <Link href="/" className="inline-flex items-center gap-2 font-semibold tracking-tight text-stone-900">
+            <LogoMark size={28} />
+            Initiative
+          </Link>
+        </header>
         <div className="flex flex-1 flex-col">{children}</div>
         <footer className="flex justify-center py-6">
           <ThemeToggle />

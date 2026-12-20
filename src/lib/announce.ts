@@ -1,3 +1,4 @@
+import { BRAND, logoUrl } from "./brand";
 import { postToDiscord } from "./reminders";
 import { createAdminClient } from "./supabase/admin";
 import { formatInZone } from "./timezones";
@@ -7,9 +8,10 @@ const t = (iso: string, style: "F" | "R" | "f" = "F") => `<t:${Math.floor(Date.p
 
 const link = (siteUrl: string, path: string) => (siteUrl ? `${siteUrl}${path}` : undefined);
 
-function embed(title: string, description: string, url: string | undefined, color: number) {
+function embed(title: string, description: string, url: string | undefined, color: number, siteUrl: string) {
   return {
-    username: "Initiative",
+    username: BRAND.name,
+    avatar_url: logoUrl(siteUrl),
     allowed_mentions: { parse: [] as string[] },
     embeds: [{ title: title.slice(0, 256), description: description.slice(0, 4000), url, color }],
   };
@@ -25,6 +27,7 @@ export function newPollMessage(
     `${p.by} suggested ${p.options} ${p.options === 1 ? "time" : "times"}. Say which ones work for you.${closes}`,
     link(siteUrl, `/groups/${p.group_id}/polls/${p.id}`),
     0x2563eb,
+    siteUrl,
   );
 }
 
@@ -38,7 +41,7 @@ export function newSessionMessage(
     s.notes ? `📝 ${s.notes}` : "",
     "Let everyone know if you're coming on the group page.",
   ];
-  return embed(`📅 New session: ${s.title}`, lines.filter(Boolean).join("\n"), link(siteUrl, `/groups/${s.group_id}#sessions`), 0x059669);
+  return embed(`📅 New session: ${s.title}`, lines.filter(Boolean).join("\n"), link(siteUrl, `/groups/${s.group_id}#sessions`), 0x059669, siteUrl);
 }
 
 export type PollNudge = {
@@ -58,6 +61,7 @@ export function nudgeMessage(n: PollNudge, siteUrl: string) {
     `This poll closes ${t(n.closes_at)} (${t(n.closes_at, "R")}).\nStill waiting on: ${n.waiting_on.join(", ")}.`,
     link(siteUrl, `/groups/${n.group_id}/polls/${n.poll_id}`),
     0xd97706,
+    siteUrl,
   );
 }
 
@@ -97,7 +101,7 @@ export function closedMessage(c: ClosedPoll, siteUrl: string) {
     best && best.yes + best.maybe > 0
       ? `Most popular: ${t(best.starts_at)} with ${best.yes} yes${best.maybe ? ` and ${best.maybe} maybe` : ""}.\nThe organiser can schedule it from the poll page.`
       : "Nobody picked a time. Try a new poll with other dates.";
-  return embed(`✅ Poll closed: ${c.title}`, result, link(siteUrl, `/groups/${c.group_id}/polls/${c.poll_id}`), 0x57534e);
+  return embed(`✅ Poll closed: ${c.title}`, result, link(siteUrl, `/groups/${c.group_id}/polls/${c.poll_id}`), 0x57534e, siteUrl);
 }
 
 function esc(s: string): string {
