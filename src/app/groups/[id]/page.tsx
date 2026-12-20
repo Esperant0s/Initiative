@@ -34,7 +34,7 @@ type Member = { user_id: string; role: string; profiles: { display_name: string;
 async function GroupContent({ params, searchParams }: PageProps<"/groups/[id]">) {
   const { id } = await params;
   const sp = await searchParams;
-  const { supabase, userId, timezone } = await requireUser(`/groups/${id}`);
+  const { supabase, userId, timezone, hour12 } = await requireUser(`/groups/${id}`);
 
   const { data: group } = await supabase.from("groups").select("id, name, owner_id, invite_code").eq("id", id).maybeSingle();
   if (!group) notFound();
@@ -163,7 +163,7 @@ async function GroupContent({ params, searchParams }: PageProps<"/groups/[id]">)
             <ul className="space-y-0.5 text-emerald-900">
               {best.map((w) => (
                 <li key={w.start.toISOString()}>
-                  {formatRangeInZone(w.start, (w.endSlot - w.startSlot) * SLOT_MINUTES, timezone)}{" "}
+                  {formatRangeInZone(w.start, (w.endSlot - w.startSlot) * SLOT_MINUTES, timezone, hour12)}{" "}
                   <span className="text-emerald-700">
                     · {w.available.length === members.length ? "everyone" : w.available.map((i) => names[i]).join(", ")}
                   </span>
@@ -180,7 +180,7 @@ async function GroupContent({ params, searchParams }: PageProps<"/groups/[id]">)
           </p>
         )}
 
-        <Heatmap grid={grid} dayLabels={dayLabels} names={names} total={members.length} />
+        <Heatmap grid={grid} dayLabels={dayLabels} names={names} total={members.length} hour12={hour12} />
       </section>
 
       <section id="sessions" className={`${card} mb-6`}>
@@ -201,6 +201,7 @@ async function GroupContent({ params, searchParams }: PageProps<"/groups/[id]">)
                 session={s}
                 groupId={id}
                 timezone={timezone}
+                hour12={hour12}
                 canManage={isOwner || s.created_by === userId}
                 series={s.series_id ? seriesById.get(s.series_id) : undefined}
                 canStopSeries={isOwner || seriesById.get(s.series_id ?? "")?.created_by === userId}
@@ -266,7 +267,7 @@ async function GroupContent({ params, searchParams }: PageProps<"/groups/[id]">)
               <li key={p.id} className="flex items-center justify-between py-2">
                 <Link href={`/groups/${id}/polls/${p.id}`} className="font-medium hover:underline">{p.title}</Link>
                 <span className={`text-xs ${p.closed ? "text-stone-400" : "text-emerald-700"}`}>
-                  {p.closed ? "Closed" : p.closes_at ? `Open until ${formatInZone(new Date(p.closes_at), timezone)}` : "Open"}
+                  {p.closed ? "Closed" : p.closes_at ? `Open until ${formatInZone(new Date(p.closes_at), timezone, hour12)}` : "Open"}
                 </span>
               </li>
             ))}

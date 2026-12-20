@@ -24,11 +24,13 @@ export function Heatmap({
   dayLabels,
   names,
   total,
+  hour12 = false,
 }: {
   grid: HeatCell[][];
   dayLabels: string[];
   names: Record<string, string>;
   total: number;
+  hour12?: boolean;
 }) {
   const [picked, setPicked] = useState<{ day: number; slot: number } | null>(null);
   const cell = picked ? grid[picked.day][picked.slot] : null;
@@ -54,11 +56,11 @@ export function Heatmap({
             {grid[0].map((_, slot) => (
               <tr key={slot}>
                 <td className="pr-2 text-right align-top leading-none text-stone-400">
-                  {slot % 2 === 0 ? slotLabel(slot) : ""}
+                  {slot % 2 === 0 ? slotLabel(slot, hour12) : ""}
                 </td>
                 {grid.map((row, day) => {
                   const who = row[slot].available.map((id) => names[id] ?? "?");
-                  const label = `${WEEKDAYS[day]} ${slotLabel(slot)}: ${who.length}/${total} free${who.length ? ` (${who.join(", ")})` : ""}`;
+                  const label = `${WEEKDAYS[day]} ${slotLabel(slot, hour12)}: ${who.length}/${total} free${who.length ? ` (${who.join(", ")})` : ""}`;
                   const isPicked = picked?.day === day && picked.slot === slot;
                   return (
                     <td
@@ -87,7 +89,7 @@ export function Heatmap({
           <div className="flex items-start justify-between gap-2 rounded-md border border-stone-200 bg-stone-100 p-2 shadow-sm">
             <p>
               <span className="font-medium">
-                {WEEKDAYS[picked.day]} {dayLabels[picked.day]}, {slotLabel(picked.slot)}
+                {WEEKDAYS[picked.day]} {dayLabels[picked.day]}, {slotLabel(picked.slot, hour12)}
               </span>
               <span className="ml-1 text-stone-600">
                 · {free.length} of {total} free

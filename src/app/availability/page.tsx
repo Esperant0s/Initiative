@@ -16,7 +16,7 @@ export default function AvailabilityPage(props: PageProps<"/availability">) {
 
 async function AvailabilityContent({ searchParams }: Pick<PageProps<"/availability">, "searchParams">) {
   const params = await searchParams;
-  const { supabase, userId, timezone } = await requireUser("/availability");
+  const { supabase, userId, timezone, hour12 } = await requireUser("/availability");
 
   const { data } = await supabase.from("weekly_availability").select("weekday, slot").eq("user_id", userId);
   const initial = (data ?? []).map((r) => slotKey(r.weekday, r.slot));
@@ -45,7 +45,7 @@ async function AvailabilityContent({ searchParams }: Pick<PageProps<"/availabili
 
       <form action={saveAvailability} className={card}>
         {back && <input type="hidden" name="back" value={back} />}
-        <AvailabilityEditor initial={initial} />
+        <AvailabilityEditor initial={initial} hour12={hour12} />
         <button className={`${primaryButton} mt-4`}>Save availability</button>
       </form>
 

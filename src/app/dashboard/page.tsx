@@ -23,7 +23,7 @@ export default function DashboardPage({ searchParams }: PageProps<"/dashboard">)
 
 async function DashboardContent({ searchParams }: Pick<PageProps<"/dashboard">, "searchParams">) {
   const params = await searchParams;
-  const { supabase, userId, displayName, timezone, emailReminders } = await requireUser("/dashboard");
+  const { supabase, userId, displayName, timezone, emailReminders, clockChoice, hour12 } = await requireUser("/dashboard");
 
   // Your own order first (migration 0005), then oldest first. Before 0005 is
   // run the position column doesn't exist (42703), so fall back to join order.
@@ -142,7 +142,7 @@ async function DashboardContent({ searchParams }: Pick<PageProps<"/dashboard">, 
               {feed.last_error
                 ? `Last sync failed: ${feed.last_error}`
                 : feed.last_synced_at
-                  ? `Last synced ${formatInZone(new Date(feed.last_synced_at), timezone)}, ${busyCount ?? 0} busy blocks.`
+                  ? `Last synced ${formatInZone(new Date(feed.last_synced_at), timezone, hour12)}, ${busyCount ?? 0} busy blocks.`
                   : "Not synced yet."}
             </span>
             <form action={syncCalendarNow}>
@@ -177,7 +177,7 @@ async function DashboardContent({ searchParams }: Pick<PageProps<"/dashboard">, 
         <h2 className="mb-1 text-lg font-medium">Profile</h2>
         <p className="mb-4 text-sm text-stone-600">
           Times across the app are shown in your time zone. Right now it&apos;s{" "}
-          <strong>{formatInZone(new Date(), timezone)}</strong> for you.
+          <strong>{formatInZone(new Date(), timezone, hour12)}</strong> for you.
         </p>
 
         {params.saved && <p role="status" className={okBox}>Saved.</p>}
@@ -190,6 +190,14 @@ async function DashboardContent({ searchParams }: Pick<PageProps<"/dashboard">, 
           <div>
             <label className={label}>Time zone</label>
             <TimezoneField name="timezone" zones={allTimezones()} defaultValue={timezone} />
+          </div>
+          <div>
+            <label htmlFor="clock" className={label}>Clock</label>
+            <select id="clock" name="clock" defaultValue={clockChoice} className={input}>
+              <option value="auto">Automatic (follow my browser&apos;s language)</option>
+              <option value="12">12-hour (7:30 pm)</option>
+              <option value="24">24-hour (19:30)</option>
+            </select>
           </div>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" name="email_reminders" defaultChecked={emailReminders} className="h-4 w-4" />
