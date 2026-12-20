@@ -3,15 +3,40 @@
 import { useState } from "react";
 import { type HeatCell, WEEKDAYS, slotLabel } from "@/lib/tz";
 
+/** Partly free, from a few people to all but one; each step is its own colour. */
+const PARTIAL = ["bg-emerald-100", "bg-emerald-200", "bg-emerald-300", "bg-emerald-400", "bg-emerald-500"];
+
 /** Colour from white (nobody) to deep green (everyone). */
 function shade(count: number, total: number): string {
   if (count === 0 || total === 0) return "bg-white";
-  if (count === total) return "bg-emerald-600";
-  const r = count / total;
-  if (r >= 0.75) return "bg-emerald-400";
-  if (r >= 0.5) return "bg-emerald-300";
-  if (r >= 0.25) return "bg-emerald-200";
-  return "bg-emerald-100";
+  if (count === total) return "bg-emerald-700";
+  return PARTIAL[Math.min(PARTIAL.length - 1, Math.floor((count / total) * PARTIAL.length))];
+}
+
+/** Key for the colours: one swatch per head count in a group of up to 6, ranges in a big one. */
+function Legend({ total }: { total: number }) {
+  const items =
+    total <= 6
+      ? Array.from({ length: total + 1 }, (_, n) => ({
+          className: shade(n, total),
+          label: n === 0 ? "Nobody" : n === total ? `All ${total}` : `${n}`,
+        }))
+      : [
+          { className: shade(0, total), label: "Nobody" },
+          ...["A few", "Some", "About half", "Most", "Almost all"].map((label, i) => ({ className: PARTIAL[i], label })),
+          { className: shade(total, total), label: "Everyone" },
+        ];
+  return (
+    <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-600">
+      <span className="font-medium">People free:</span>
+      {items.map((it) => (
+        <span key={it.label} className="flex items-center gap-1">
+          <span aria-hidden="true" className={`inline-block h-3 w-4 rounded-sm border border-stone-300 ${it.className}`} />
+          {it.label}
+        </span>
+      ))}
+    </div>
+  );
 }
 
 /**
@@ -39,6 +64,7 @@ export function Heatmap({
 
   return (
     <div>
+      {total > 0 && <Legend total={total} />}
       <div className="overflow-x-auto rounded-md border border-stone-200">
         <table className="w-full table-fixed border-collapse text-xs">
           <thead>

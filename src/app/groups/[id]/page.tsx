@@ -107,7 +107,12 @@ async function GroupContent({ params, searchParams }: PageProps<"/groups/[id]">)
     const d = addDays(monday, i);
     return `${d.day}/${d.month}`;
   });
-  const best = bestWindows(grid, Math.max(2, Math.min(members.length, withAvailability)));
+  // Times with the most people free, even when no time suits everyone (someone away
+  // or busy used to hide the whole box). Times already over this week are left out.
+  const best = bestWindows(grid, 2, 2, 50)
+    .filter((w) => w.start.getTime() + (w.endSlot - w.startSlot) * SLOT_MINUTES * 60_000 > now)
+    .slice(0, 5);
+  const everyoneFits = best.length > 0 && best[0].available.length === members.length;
 
   const h = await headers();
   const origin = h.get("origin") ?? `${h.get("x-forwarded-proto") ?? "https"}://${h.get("host")}`;
@@ -159,7 +164,9 @@ async function GroupContent({ params, searchParams }: PageProps<"/groups/[id]">)
 
         {best.length > 0 && (
           <div className="mb-4 rounded-md bg-emerald-50 p-3 text-sm">
-            <p className="mb-1 font-medium text-emerald-900">Best times this week</p>
+            <p className="mb-1 font-medium text-emerald-900">
+              {everyoneFits ? "Best times" : "Closest times (no time works for everyone)"} {weekLabel.toLowerCase()}
+            </p>
             <ul className="space-y-0.5 text-emerald-900">
               {best.map((w) => (
                 <li key={w.start.toISOString()}>
