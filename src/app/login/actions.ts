@@ -1,14 +1,30 @@
 "use server";
 
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { DRAFT_COOKIE, friendlyAuthError } from "@/lib/auth-errors";
 import { safeNext } from "@/lib/safe-next";
 import { isValidTimezone } from "@/lib/timezones";
 
-function back(mode: "login" | "signup" | "forgot", params: Record<string, string>): never {
+type Mode = "login" | "signup" | "forgot";
+
+function back(mode: Mode, params: Record<string, string>): never {
   const qs = new URLSearchParams({ mode, ...params });
   redirect(`/login?${qs}`);
+}
+
+async function keepDraft(fields: { email: string; display_name?: string }) {
+  (await cookies()).set(DRAFT_COOKIE, JSON.stringify(fields), { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: 600, path: "/login" });
+}
+
+/** Back to the form with a plain-English error, and a countdown when Supabase says how long to wait. */
+async function fail(mode: Mode, error: { message?: string; code?: string; status?: number }, extra: Record<string, string> & { email: string; display_name?: string }): Promise<never> {
+  const { email, display_name, ...params } = extra;
+  await keepDraft({ email, display_name });
+  const friendly = friendlyAuthError(error, mode);
+  const until: Record<string, string> = friendly.waitSeconds ? { until: String(Date.now() + friendly.waitSeconds * 1000) } : {};
+  back(mode, { ...params, error: friendly.message, ...until });
 }
 
 export async function logIn(formData: FormData) {
@@ -18,7 +34,7 @@ export async function logIn(formData: FormData) {
 
   const supabase = await createClient();
   const { error } = await supabase.auth.signInWithPassword({ email, password });
-  if (error) back("login", { error: error.message, next });
+  if (error) await fail("login", error, { email, next });
 
   redirect(next);
 }
@@ -31,8 +47,8 @@ export async function signUp(formData: FormData) {
   const timezone = isValidTimezone(tzRaw) ? tzRaw : "UTC";
   const next = safeNext(formData.get("next"));
 
-  if (!displayName) back("signup", { error: "Please enter a display name.", next });
-  if (password.length < 8) back("signup", { error: "Use a password of at least 8 characters.", next });
+  if (!displayName) await fail("signup", { message: "Please enter a display name." }, { email, next });
+  if (password.length < 8) await fail("signup", { message: "Use a password of at least 8 characters." }, { email, display_name: displayName, next });
 
   const origin = (await headers()).get("origin") ?? process.env.NEXT_PUBLIC_SITE_URL ?? "";
 
@@ -45,7 +61,7 @@ export async function signUp(formData: FormData) {
       emailRedirectTo: `${origin}/auth/confirm?next=${encodeURIComponent(next)}`,
     },
   });
-  if (error) back("signup", { error: error.message, next });
+  if (error) await fail("signup", error, { email, display_name: displayName, next });
 
   // With email confirmation on (Supabase's default) there is no session yet.
   if (!data.session) back("login", { message: "Check your email for a link to confirm your account.", next });
@@ -64,7 +80,7 @@ export async function requestPasswordReset(formData: FormData) {
     redirectTo: `${origin}/auth/confirm?next=${encodeURIComponent("/reset-password")}`,
   });
   // Rate limits are worth showing; "no such user" is not reported by Supabase.
-  if (error) back("forgot", { error: error.message });
+  if (error) await fail("forgot", error, { email });
 
   back("login", {
     message: "If that email has an account, a reset link is on its way. Open it in this same browser.",

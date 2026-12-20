@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextOccurrences, repeatLabel } from "../series";
+import { nextOccurrences, planSeriesEdit, repeatLabel } from "../series";
 import { zonedToUtc } from "../tz";
 
 describe("nextOccurrences", () => {
@@ -37,5 +37,42 @@ describe("repeatLabel", () => {
   it("reads naturally", () => {
     expect(repeatLabel(1)).toBe("Every week");
     expect(repeatLabel(2)).toBe("Every 2 weeks");
+  });
+});
+
+describe("planSeriesEdit", () => {
+  const series = { first_date: "2027-01-02", until_date: "2027-03-27", generated_until: "2027-02-13", timezone: "America/New_York" };
+  const later = [
+    { id: "a", series_date: "2027-01-16" },
+    { id: "b", series_date: "2027-01-30" },
+    { id: "c", series_date: "2027-03-20" }, // after the March clock change
+  ];
+
+  it("moves the time of every later session, keeping the local time across DST", () => {
+    const plan = planSeriesEdit(series, { series_date: "2027-01-16" }, zonedToUtc({ year: 2027, month: 1, day: 16 }, 20 * 60, "America/New_York"), later);
+    if ("error" in plan) throw new Error(plan.error);
+    expect(plan.shiftDays).toBe(0);
+    expect(plan.startMinutes).toBe(20 * 60);
+    expect(plan.sessions.map((x) => x.starts_at)).toEqual([
+      "2027-01-17T01:00:00.000Z",
+      "2027-01-31T01:00:00.000Z",
+      "2027-03-21T00:00:00.000Z",
+    ]);
+    expect(plan.dates).toEqual({ first_date: "2027-01-02", until_date: "2027-03-27", generated_until: "2027-02-13" });
+  });
+
+  it("moves the series to another weekday, end date and all", () => {
+    // Saturday 2027-01-16 becomes Sunday 2027-01-17, 6pm New York (given from London).
+    const plan = planSeriesEdit(series, { series_date: "2027-01-16" }, zonedToUtc({ year: 2027, month: 1, day: 17 }, 23 * 60, "Europe/London"), later);
+    if ("error" in plan) throw new Error(plan.error);
+    expect(plan.shiftDays).toBe(1);
+    expect(plan.startMinutes).toBe(18 * 60);
+    expect(plan.sessions.map((x) => x.series_date)).toEqual(["2027-01-17", "2027-01-31", "2027-03-21"]);
+    expect(plan.dates).toEqual({ first_date: "2027-01-03", until_date: "2027-03-28", generated_until: "2027-02-14" });
+  });
+
+  it("refuses to move a series by a week or more", () => {
+    const plan = planSeriesEdit(series, { series_date: "2027-01-16" }, zonedToUtc({ year: 2027, month: 1, day: 23 }, 19 * 60, "America/New_York"), later);
+    expect("error" in plan).toBe(true);
   });
 });
