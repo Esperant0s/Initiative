@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { BRAND, logoUrl } from "@/lib/brand";
 import { requireUser } from "@/lib/session";
 import { announce, newPollMessage, newSessionMessage, siteUrl } from "@/lib/announce";
 import { isDiscordWebhook, postToDiscord } from "@/lib/reminders";
@@ -423,7 +424,8 @@ export async function testDiscord(formData: FormData) {
   if (!url) redirect(`${back}?error=${enc("Save a Discord webhook first.")}#reminders`);
   try {
     await postToDiscord(url, {
-      username: "Initiative",
+      username: BRAND.name,
+      avatar_url: logoUrl(siteUrl()),
       content: "👋 Test message: reminders and news for this group will be posted here.",
       allowed_mentions: { parse: [] },
     });

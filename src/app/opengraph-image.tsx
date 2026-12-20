@@ -1,4 +1,6 @@
 import { ImageResponse } from "next/og";
+import { D20 } from "@/components/logo";
+import { BRAND } from "@/lib/brand";
 
 // The picture shown when an Initiative link is pasted into Discord, iMessage and so on.
 export const alt = "Initiative: find a time that works for the whole group";
@@ -16,18 +18,12 @@ export default function OpengraphImage() {
           flexDirection: "column",
           justifyContent: "center",
           padding: 96,
-          background: "#1c1917",
+          background: BRAND.background,
           color: "#fafaf9",
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 32 }}>
-          <svg width="120" height="120" viewBox="0 0 64 64">
-            <g fill="none" stroke="#fbbf24" strokeWidth="3.5" strokeLinejoin="round">
-              <path d="M32 8 53 20v24L32 56 11 44V20Z" />
-              <path d="M32 18 45 40H19Z" />
-              <path d="M32 8v10M53 20l-8 20M11 20l8 20M45 40l8 4M19 40l-8 4M32 56l-13-16M32 56l13-16" />
-            </g>
-          </svg>
+          <D20 size={120} />
           <div style={{ fontSize: 96, fontWeight: 700, letterSpacing: -2 }}>Initiative</div>
         </div>
         <div style={{ marginTop: 40, fontSize: 48, color: "#d6d3d1", lineHeight: 1.25 }}>
